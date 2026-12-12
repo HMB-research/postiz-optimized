@@ -117,6 +117,7 @@ const HeygenProviderComponent = () => {
     resolver: zodResolver(
       object({
         voice: string().min(20, 'Voice must be at least 20 characters long'),
+        type: string(),
         avatar: string().min(1, 'Avatar is required'),
         selectedVoice: string().min(1, 'Voice is required'),
         aspect_ratio: string().min(1, 'Aspect ratio is required'),

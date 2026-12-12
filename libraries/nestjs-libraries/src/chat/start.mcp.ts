@@ -223,7 +223,7 @@ export const startMcp = async (app: ModuleRef, router: Router) => {
     resources: openAiResources,
   };
 
-  const server = new MCPServer({ ...serverConfig, protocolVersion: '2026-07-28' });
+  const server = new MCPServer({ ...serverConfig, legacy: 'stateless' });
 
   // The directory-facing servers don't register the agent - it would be
   // exposed as an annotation-less catch-all ask_postiz tool, which the
@@ -231,7 +231,7 @@ export const startMcp = async (app: ModuleRef, router: Router) => {
   const oauthServer = new MCPServer({
     name: 'Postiz MCP',
     version: '1.0.0',
-    protocolVersion: '2026-07-28',
+    legacy: 'stateless',
     tools,
     appResources,
     resources: openAiResources,
@@ -244,7 +244,7 @@ export const startMcp = async (app: ModuleRef, router: Router) => {
   const claudeOauthServer = new MCPServer({
     name: 'Postiz MCP',
     version: '1.0.0',
-    protocolVersion: '2026-07-28',
+    legacy: 'stateless',
     tools: claudeTools,
     appResources: claudeAppResources,
   });
@@ -258,13 +258,13 @@ export const startMcp = async (app: ModuleRef, router: Router) => {
     selfHostedServer = new MCPServer({
       name: 'Postiz MCP',
       version: '1.0.0',
-      protocolVersion: '2026-07-28',
+      legacy: 'stateless',
       tools: selfHostedTools,
     });
     claudeSelfHostedServer = new MCPServer({
       name: 'Postiz MCP',
       version: '1.0.0',
-      protocolVersion: '2026-07-28',
+      legacy: 'stateless',
       tools: withoutClaudeHidden(selfHostedTools),
     });
   }
@@ -475,9 +475,6 @@ export const startMcp = async (app: ModuleRef, router: Router) => {
       await (relay ? selfHostedServer! : mcpServer).startHTTP({
         url: url,
         httpPath: url.pathname,
-        options: {
-          serverless: true,
-        },
         req,
         res,
       });
@@ -525,9 +522,6 @@ export const startMcp = async (app: ModuleRef, router: Router) => {
       await server.startHTTP({
         url,
         httpPath: url.pathname,
-        options: {
-          serverless: true,
-        },
         req,
         res,
       });
@@ -568,9 +562,6 @@ export const startMcp = async (app: ModuleRef, router: Router) => {
         await server.startHTTP({
           url,
           httpPath: url.pathname,
-          options: {
-            serverless: true,
-          },
           req,
           res,
         });

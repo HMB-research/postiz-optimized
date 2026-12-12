@@ -1,3 +1,87 @@
 packages:
   - apps/*
   - libraries/*
+
+nodeLinker: hoisted
+injectWorkspacePackages: true
+syncInjectedDepsAfterScripts:
+  - build
+allowBuilds:
+  bcrypt: true
+  # Preserve the previous bcrypt-only dependency script policy.
+  '@parcel/watcher': false
+  '@prisma/engines': false
+  '@scarf/scarf': false
+  '@sentry/node-cpu-profiler': false
+  '@swc/core': false
+  bufferutil: false
+  canvas: false
+  core-js: false
+  esbuild: false
+  prisma: false
+  protobufjs: false
+  unrs-resolver: false
+  utf-8-validate: false
+overrides:
+  'multer': '2.5.0'
+  'next': '16.5.1'
+  'react': '19.3.1'
+  'react-dom': '19.3.1'
+  '@types/react': '19.3.3'
+  '@types/react-dom': '19.3.0'
+  '@modelcontextprotocol/core': '2.5.0'
+  '@modelcontextprotocol/client': '2.5.0'
+  '@modelcontextprotocol/server': '2.5.0'
+  '@modelcontextprotocol/server-legacy': '2.5.0'
+  '@modelcontextprotocol/node': '2.1.2'
+  '@ai-sdk/provider-utils@3>undici': '^6.29.1'
+  '@walletconnect/universal-provider>lodash': '^4.18.1'
+  'engine.io-client>ws': '^8.23.1'
+  'request>form-data': '^2.5.6'
+  'viem>ws': '^8.23.1'
+  'effect@3.20.0': '3.22.1'
+  'graphql-scalars@1.25.0': '2.0.1'
+
+# Exact releases selected during the 2026-12-12 upgrade.
+minimumReleaseAgeExclude:
+  - '@ai-sdk/openai@4.0.134'
+  - '@ai-sdk/provider-utils@5.0.92'
+  - '@atproto/api@0.34.0'
+  - '@atproto/xrpc@0.9.0'
+  - '@babel/runtime@7.29.19 || 8.1.7'
+  - '@chat-adapter/catalog@4.48.0'
+  - '@hookform/resolvers@7.0.14'
+  - '@langchain/langgraph-sdk@1.18.1'
+  - '@langchain/langgraph@1.8.0'
+  - '@posthog/core@1.73.1'
+  - '@sentry/browser-utils@11.27.0'
+  - '@sentry/browser@11.27.0'
+  - '@sentry/bundler-plugins@11.27.0'
+  - '@sentry/cloudflare@11.27.0'
+  - '@sentry/core@11.27.0'
+  - '@sentry/feedback@11.27.0'
+  - '@sentry/nestjs@11.27.0'
+  - '@sentry/nextjs@11.27.0'
+  - '@sentry/node@11.27.0'
+  - '@sentry/opentelemetry@11.27.0'
+  - '@sentry/profiling-node@11.27.0'
+  - '@sentry/react@11.27.0'
+  - '@sentry/replay-canvas@11.27.0'
+  - '@sentry/replay@11.27.0'
+  - '@sentry/server-runtime-injection@11.27.0'
+  - '@sentry/server-utils@11.27.0'
+  - '@sentry/vercel-edge@11.27.0'
+  - '@smithy/core@3.42.1'
+  - chat@4.48.0
+  - emoji-picker-react@5.1.5
+  - eslint-scope@9.1.3
+  - eslint@10.17.0
+  - giget@3.3.2
+  - lucide-react@1.91.0
+  - minimizer-webpack-plugin@5.16.1
+  - music-metadata@13.4.0
+  - openai@7.74.0
+  - postcss@8.5.35
+  - resend@6.44.0
+  - sql-escaper@1.10.4
+  - tough-cookie@6.1.1

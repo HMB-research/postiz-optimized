@@ -1,6 +1,7 @@
 import { SentryComponent } from '@gitroom/frontend/components/layout/sentry.component';
 
 export const dynamic = 'force-dynamic';
+import '../tailwind.css';
 import '../global.scss';
 import 'react-tooltip/dist/react-tooltip.css';
 import '@copilotkit/react-ui/styles.css';
@@ -30,7 +31,7 @@ import { ChangeDirClient } from '@gitroom/frontend/components/new-layout/change.
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const cookieStore = await cookies();
   const language = cookieStore.get(cookieName)?.value || fallbackLng;
-  const Plausible = !!process.env.STRIPE_PUBLISHABLE_KEY
+  const Plausible = !!process.env.STRIPE_PUBLISHABLE_KEY && !!process.env.PLAUSIBLE_SCRIPT_URL
     ? PlausibleProvider
     : Fragment;
   return (
@@ -105,7 +106,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <LinkedInPixelComponent />
             <GoogleTagManagerComponent gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
             <Plausible
-              domain={!!process.env.IS_GENERAL ? 'postiz.com' : 'gitroom.com'}
+              src={process.env.PLAUSIBLE_SCRIPT_URL}
             >
               <LayoutContext>
                 <UtmSaver />

@@ -35,13 +35,7 @@ const WalletProvider = dynamic(
     loading: () => <WalletUiProvider />,
   }
 );
-type Inputs = {
-  email: string;
-  password: string;
-  company: string;
-  providerToken: string;
-  provider: string;
-};
+type Inputs = CreateOrgUserDto;
 export function Register() {
   const getQuery = useSearchParams();
   const fetch = useFetch();
@@ -120,7 +114,7 @@ export function RegisterAfter({
     resolver,
     defaultValues: {
       providerToken: token,
-      provider: provider,
+      provider: provider as Inputs['provider'],
     },
   });
   const fetchData = useFetch();

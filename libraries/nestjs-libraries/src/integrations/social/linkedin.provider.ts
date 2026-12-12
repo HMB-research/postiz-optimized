@@ -390,7 +390,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
               Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/octet-stream',
             },
-            body,
+            body: new Uint8Array(body),
           },
           'linkedin',
           0,
@@ -416,7 +416,7 @@ export class LinkedinProvider extends SocialAbstract implements SocialProvider {
           },
           // Only videos arrive as a { path } descriptor; images and documents
           // are always a Buffer.
-          body: picture as Buffer,
+          body: new Uint8Array(picture as Buffer),
         },
         'linkedin',
         0,

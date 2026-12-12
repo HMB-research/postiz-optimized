@@ -7,7 +7,6 @@ import {
   getUppyUploadPlugin,
   WaitForMediaProcessing,
 } from '@gitroom/react/helpers/uppy.upload';
-import { Dashboard, FileInput, ProgressBar } from '@uppy/react';
 
 // Uppy styles
 import { useVariables } from '@gitroom/react/helpers/variable.context';

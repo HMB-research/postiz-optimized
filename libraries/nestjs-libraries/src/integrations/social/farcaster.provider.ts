@@ -194,6 +194,9 @@ export class FarcasterProvider
       const data = await client.publishCast({
         embeds:
           firstPost?.media?.map((media) => ({
+            // The generated SDK requires both aliases even for URL embeds.
+            castId: undefined,
+            cast_id: undefined,
             url: media.path,
           })) || [],
         signerUuid: accessToken,
@@ -236,6 +239,9 @@ export class FarcasterProvider
       const data = await client.publishCast({
         embeds:
           commentPost?.media?.map((media) => ({
+            // The generated SDK requires both aliases even for URL embeds.
+            castId: undefined,
+            cast_id: undefined,
             url: media.path,
           })) || [],
         signerUuid: accessToken,

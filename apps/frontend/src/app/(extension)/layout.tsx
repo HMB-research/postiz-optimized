@@ -1,4 +1,5 @@
 export const dynamic = 'force-dynamic';
+import '../tailwind.css';
 import '../global.scss';
 import 'react-tooltip/dist/react-tooltip.css';
 import '@copilotkit/react-ui/styles.css';

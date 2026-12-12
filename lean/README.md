@@ -99,6 +99,8 @@ Do not switch schedulers on a live installation. Test on disconnected accounts a
 
 ## Source build measurements
 
+The following measurements cover the original source optimization. The [dependency refresh](../CHANGELOG.md#measured-impact-of-the-dependency-update) increased idle memory. Use the updated figures when sizing a new test installation.
+
 Both isolated projects used the same local build, cron enabled, no connected accounts and no media jobs. We restarted the app containers, ran the readiness checks, waited a minute and sampled the running containers every ten seconds. We then requested the integration list, unauthenticated MCP endpoint and dynamic OAuth metadata, waited at least another minute and sampled again. The responses were HTTP 200, 401 and 200 respectively. The second sample set shows the cost of loading optional services. CPU percentages are Docker snapshots where 100% is one logical core. They can fluctuate with background work.
 
 | Configuration | After readiness | After first use | Median CPU before / after |

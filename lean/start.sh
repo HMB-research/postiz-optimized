@@ -2,7 +2,7 @@
 # Docker init reaps grandchildren. Restart the container if any server exits.
 set -euo pipefail
 cd /app
-./node_modules/.bin/prisma db push --skip-generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma
+./node_modules/.bin/prisma db push
 sed 's/^worker_processes[[:space:]]*auto;/worker_processes 1;/' /etc/nginx/nginx.conf >/run/postiz-nginx.conf
 
 children=()

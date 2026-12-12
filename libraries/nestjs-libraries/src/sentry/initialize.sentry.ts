@@ -245,7 +245,6 @@ export const initializeSentry = (appName: string, allowLogs = false) => {
         { op: 'db', name: /^(BEGIN|COMMIT|DEALLOCATE ALL)$/ },
         { op: 'middleware.express' },
       ],
-      enableLogs: true,
       // no token leaves through a recorded url
       ...sentryScrubHooks,
 

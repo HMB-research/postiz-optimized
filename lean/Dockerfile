@@ -6,9 +6,14 @@ RUN cargo build --locked --release
 
 FROM node:22.23.4-bookworm-slim AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
-    && rm -rf /var/lib/apt/lists/* && npm install -g pnpm@10.6.1
+    && rm -rf /var/lib/apt/lists/* && npm install -g pnpm@12.29.0
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/backend/package.json apps/backend/
+COPY apps/commands/package.json apps/commands/
+COPY apps/extension/package.json apps/extension/
+COPY apps/frontend/package.json apps/frontend/
+COPY apps/orchestrator/package.json apps/orchestrator/
 COPY apps/sdk/package.json apps/sdk/
 RUN --mount=type=cache,id=postiz-pnpm,target=/pnpm \
     pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm
@@ -23,7 +28,7 @@ ARG NEXT_PUBLIC_VERSION=optimized
 ENV NEXT_PUBLIC_VERSION=$NEXT_PUBLIC_VERSION NEXT_TELEMETRY_DISABLED=1
 COPY apps/frontend/ apps/frontend/
 COPY libraries/ libraries/
-COPY tsconfig*.json ./
+COPY tsconfig*.json prisma.config.ts ./
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
     NODE_OPTIONS=--max-old-space-size=4096 pnpm run build:frontend && \
     rm -rf apps/frontend/.next/cache
@@ -32,7 +37,7 @@ FROM tools AS servers
 COPY libraries/ libraries/
 COPY apps/backend/ apps/backend/
 COPY apps/orchestrator/ apps/orchestrator/
-COPY tsconfig*.json ./
+COPY tsconfig*.json prisma.config.ts ./
 COPY lean/bundle.cjs lean/
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
     pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs
@@ -54,5 +59,5 @@ COPY --from=servers /app/apps/orchestrator/dist apps/orchestrator/dist/
 COPY --from=dispatcher /work/target/release/postiz-dispatch /usr/local/bin/
 COPY libraries/nestjs-libraries/src/database/prisma/schema.prisma libraries/nestjs-libraries/src/database/prisma/
 COPY var/docker/nginx.conf /etc/nginx/nginx.conf
-COPY lean/start.sh ./
+COPY lean/start.sh prisma.config.ts ./
 CMD ["bash", "/app/start.sh"]

@@ -2,10 +2,7 @@
 
 import React, { useCallback } from 'react';
 import { observer } from 'mobx-react-lite';
-import { InputGroup } from '@blueprintjs/core';
-import { Clean } from '@blueprintjs/icons';
 import { SectionTab } from 'polotno/side-panel';
-import { getImageSize } from 'polotno/utils/image';
 import { ImagesGrid } from 'polotno/side-panel/images-grid';
 import { useFetch } from '@gitroom/helpers/utils/custom.fetch';
 import useSWR from 'swr';
@@ -15,7 +12,7 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
 import { useUser } from '@gitroom/frontend/components/layout/user.context';
 const GenerateTab = observer(({ store }: any) => {
-  const inputRef = React.useRef<any>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
   const [image, setImage] = React.useState(null);
   const [creditId, setCreditId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -86,7 +83,8 @@ const GenerateTab = observer(({ store }: any) => {
         {t('generate_image_with_ai', 'Generate image with AI')}
         {data?.credits ? `(${data?.credits} left)` : ``}
       </div>
-      <InputGroup
+      <input
+        className="w-full rounded border border-newTableBorder bg-transparent px-3 py-2"
         placeholder="Type your image generation prompt here..."
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
@@ -96,7 +94,7 @@ const GenerateTab = observer(({ store }: any) => {
         style={{
           marginBottom: '20px',
         }}
-        inputRef={inputRef}
+        ref={inputRef}
       />
       <Button
         onClick={handleGenerate}
@@ -134,7 +132,10 @@ const GenerateTab = observer(({ store }: any) => {
               });
               return;
             }
-            const { width, height } = await getImageSize(src);
+            const image = new Image();
+            image.src = src;
+            await image.decode();
+            const { naturalWidth: width, naturalHeight: height } = image;
             const x = (pos?.x || store.width / 2) - width / 2;
             const y = (pos?.y || store.height / 2) - height / 2;
             store.activePage?.addElement({
@@ -172,7 +173,7 @@ export const PictureGeneratorSection = {
   name: 'picture-generator-ai',
   Tab: (props: any) => (
     <SectionTab name="AI Img" {...props}>
-      <Clean />
+      <span aria-hidden="true">✦</span>
     </SectionTab>
   ),
   // we need observer to update component automatically on any store changes

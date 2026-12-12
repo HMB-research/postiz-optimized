@@ -251,8 +251,9 @@ export class IntegrationRepository {
       // the channel keeps the picture it has
       params.picture = await this.storage
         .uploadSimple(params.picture)
-        .catch((err) => {
-          console.log('Failed to upload profile picture:', params.picture, err);
+        .catch(() => {
+          // The source URL may contain a Telegram bot token.
+          console.warn('Failed to upload profile picture');
           return undefined;
         });
     }
