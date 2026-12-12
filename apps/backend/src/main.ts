@@ -61,10 +61,19 @@ async function start() {
     },
   });
 
-  if (process.env.POSTIZ_SCHEDULER === 'postgres') app.enableShutdownHooks();
+  if (
+    process.env.POSTIZ_SCHEDULER === 'postgres' ||
+    process.env.POSTIZ_EMBED_WORKER === 'true'
+  ) {
+    app.enableShutdownHooks();
+  }
   const optional = app.get(OptionalServices);
   app.use(async (req: Request, res: Response, next: NextFunction) => {
-    if (!/^\/(?:mcp(?:-oauth(?:-chatgpt|-claude|-dynamic)?)?|sse|message|\.well-known)(?:\/|$)/i.test(req.path)) {
+    if (
+      !/^\/(?:mcp(?:-oauth(?:-chatgpt|-claude|-dynamic)?)?|sse|message|\.well-known)(?:\/|$)/i.test(
+        req.path
+      )
+    ) {
       return next();
     }
     try {
@@ -120,7 +129,23 @@ async function start() {
   const port = process.env.PORT || 3000;
 
   try {
-    await app.listen(port);
+    if (process.env.POSTIZ_LISTEN_FD) {
+      if (process.env.POSTIZ_SCHEDULER !== 'postgres')
+        throw new Error('Only the PostgreSQL backend can enter standby');
+      const { Dispatcher } =
+        await import('../../../libraries/nestjs-libraries/src/queue/queue.module');
+      await app.init();
+      const worker = app.get(Dispatcher);
+      const server = app.getHttpServer();
+      const { listen } = require('/app/standby.cjs');
+      await listen(
+        server,
+        (idleMs: number) => worker.beginStandby(idleMs),
+        () => app.close()
+      );
+    } else {
+      await app.listen(port);
+    }
 
     // Keep idle connections open longer than the load balancer does (AWS ALB
     // idle timeout is 900s). Node's default of 5s lets the backend close a
@@ -136,6 +161,7 @@ async function start() {
     Logger.log(`🚀 Backend is running on: http://localhost:${port}`);
   } catch (e) {
     Logger.error(`Backend failed to start on port ${port}`, e);
+    if (process.env.POSTIZ_LISTEN_FD) process.exit(1);
   }
 }
 

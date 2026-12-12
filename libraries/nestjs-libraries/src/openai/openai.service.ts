@@ -1,12 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import OpenAI from 'openai';
+import type OpenAI from 'openai';
 import { shuffle } from 'lodash';
-import { zodResponseFormat } from 'openai/helpers/zod';
 import { z } from 'zod';
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
-});
+let client: OpenAI;
+function openai() {
+  if (client) return client;
+  const { default: OpenAIClient }: typeof import('openai') = require('openai');
+  return (client = new OpenAIClient({
+    apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
+  }));
+}
+
+const zodResponseFormat: typeof import('openai/helpers/zod').zodResponseFormat =
+  (...args) => require('openai/helpers/zod').zodResponseFormat(...args);
 
 const PicturePrompt = z.object({
   prompt: z.string(),
@@ -40,7 +47,7 @@ export class OpenaiService {
     maxClips: number
   ) {
     const { clips } = (
-      await openai.chat.completions.parse(
+      await openai().chat.completions.parse(
         {
           model: 'gpt-6.2-sol',
           messages: [
@@ -79,7 +86,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
     // gpt-image models always return base64 (b64_json) and do not accept the
     // `response_format` parameter, unlike the deprecated dall-e-3.
     const generate = (
-      await openai.images.generate({
+      await openai().images.generate({
         prompt,
         model: 'gpt-image-2.6-sunburst',
         size: isVertical ? '1024x1536' : '1024x1024',
@@ -96,7 +103,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
   async generatePromptForPicture(prompt: string) {
     return (
       (
-        await openai.chat.completions.parse({
+        await openai().chat.completions.parse({
           model: 'gpt-6.2-sol',
           messages: [
             {
@@ -117,7 +124,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
   async generateVoiceFromText(prompt: string) {
     return (
       (
-        await openai.chat.completions.parse({
+        await openai().chat.completions.parse({
           model: 'gpt-6.2-sol',
           messages: [
             {
@@ -145,7 +152,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
           'Generate a thread for social media in the following JSON format: Array<{ "post": string }> without emojis',
         ].flatMap((prompt) =>
           [...new Array(5)].map(() =>
-            openai.chat.completions.create({
+            openai().chat.completions.create({
               messages: [
                 {
                   role: 'assistant',
@@ -185,7 +192,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
     );
   }
   async extractWebsiteText(content: string) {
-    const websiteContent = await openai.chat.completions.create({
+    const websiteContent = await openai().chat.completions.create({
       messages: [
         {
           role: 'assistant',
@@ -216,7 +223,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
 
     const posts =
       (
-        await openai.chat.completions.parse({
+        await openai().chat.completions.parse({
           model: 'gpt-6.2-sol',
           // at the default effort the model spends around 40 seconds checking
           // the lengths, low keeps them right in about a third of the time
@@ -252,7 +259,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
             try {
               return (
                 (
-                  await openai.chat.completions.parse({
+                  await openai().chat.completions.parse({
                     model: 'gpt-6.2-sol',
                     reasoning_effort: 'low',
                     messages: [
@@ -289,7 +296,7 @@ Clips must not overlap. Write the title and the post in this language, whatever 
         const message = `You are an assistant that takes a text and break it into slides, each slide should have an image prompt and voice text to be later used to generate a video and voice, image prompt should capture the essence of the slide and also have a back dark gradient on top, image prompt should not contain text in the picture, generate between 3-5 slides maximum`;
         const parse =
           (
-            await openai.chat.completions.parse({
+            await openai().chat.completions.parse({
               model: 'gpt-6.2-sol',
               messages: [
                 {

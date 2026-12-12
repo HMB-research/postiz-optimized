@@ -1,3 +1,4 @@
+import { HealthController } from '@gitroom/orchestrator/health.controller';
 import { OptionalServices } from '@gitroom/backend/optional.services';
 import { Global, Module } from '@nestjs/common';
 import { DatabaseModule } from '@gitroom/nestjs-libraries/database/prisma/database.module';
@@ -17,6 +18,14 @@ import { InfiniteWorkflowRegisterModule } from '@gitroom/nestjs-libraries/tempor
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
+// Only source builds have a precompiled Temporal bundle next to the server.
+const embedded =
+  process.env.POSTIZ_EMBED_WORKER === 'true' &&
+  process.env.POSTIZ_SCHEDULER !== 'postgres';
+
+const activities: typeof import('@gitroom/orchestrator/activities').activities =
+  embedded ? require('../../orchestrator/src/activities').activities : [];
+
 @Global()
 @Module({
   imports: [
@@ -27,10 +36,24 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
     ThirdPartyModule,
     VideoModule,
     ...(process.env.POSTIZ_SCHEDULER === 'postgres'
-      ? [import('../../../libraries/nestjs-libraries/src/queue/queue.module').then(({ QueueModule }) => ({
-          module: QueueModule, global: true,
-        }))]
-      : [getTemporalModule(false), TemporalRegisterMissingSearchAttributesModule]),
+      ? [
+          import('../../../libraries/nestjs-libraries/src/queue/queue.module').then(
+            ({ QueueModule }) => ({
+              module: QueueModule,
+              global: true,
+            })
+          ),
+        ]
+      : [
+          embedded
+            ? getTemporalModule(
+                true,
+                process.env.POSTIZ_WORKFLOWS_PATH,
+                activities
+              )
+            : getTemporalModule(false),
+          TemporalRegisterMissingSearchAttributesModule,
+        ]),
     InfiniteWorkflowRegisterModule,
     ThrottlerModule.forRoot({
       throttlers: [
@@ -42,8 +65,9 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
       storage: new ThrottlerStorageRedisService(ioRedis),
     }),
   ],
-  controllers: [],
+  controllers: embedded ? [HealthController] : [],
   providers: [
+    ...activities,
     OptionalServices,
     FILTER,
     {

@@ -1,11 +1,16 @@
 // One dispatcher per installation. The parent runs the activity code and commits
 // its checkpoint before acknowledging. Only opaque run IDs cross this pipe.
+mod standby;
+
 use fallible_iterator::FallibleIterator;
 use postgres::{Client, NoTls};
 use std::io::{self, BufRead, Write};
 use std::time::{Duration, Instant};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("standby") {
+        return standby::run();
+    }
     let mut db = Client::connect(&std::env::var("QUEUE_DATABASE_URL")?, NoTls)?;
     let owner: bool = db.query_one("SELECT pg_try_advisory_lock(17310, 112)", &[])?.get(0);
     if !owner {

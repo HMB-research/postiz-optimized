@@ -1,0 +1,10 @@
+# Append to compose.yaml:source.yaml or compose.yaml:postgres.yaml.
+services:
+  postiz:
+    environment:
+      POSTIZ_IDLE_SECONDS: "${POSTIZ_IDLE_SECONDS:-45}"
+      POSTIZ_EMBED_WORKER: "true"
+      POSTIZ_WORKFLOWS_PATH: /app/apps/orchestrator/dist/apps/orchestrator/src/workflows/index.js
+      NODE_COMPILE_CACHE: /tmp/postiz-bytecode
+      MALLOC_ARENA_MAX: "2"
+      BACKEND_INTERNAL_URL: http://127.0.0.1:3000

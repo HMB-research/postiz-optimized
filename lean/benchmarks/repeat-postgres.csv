@@ -1,0 +1,16 @@
+sample,service,memory_mib,cpu_percent
+1,postgres,36.71,0.0
+1,postiz,449.5,0.0
+1,redis,14.23,0.13
+2,postgres,36.72,0.42
+2,postiz,449.5,0.0
+2,redis,14.23,0.14
+3,postgres,36.71,0.0
+3,postiz,449.5,0.0
+3,redis,14.48,0.13
+4,postgres,36.71,0.0
+4,postiz,449.5,0.0
+4,redis,14.24,0.09
+5,postgres,36.71,0.0
+5,postiz,449.5,0.0
+5,redis,14.23,0.09

@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+libc = "0.2"
 postgres = "0.19"
 fallible-iterator = "0.2"
 

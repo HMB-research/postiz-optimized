@@ -1,4 +1,3 @@
-import { CloudflareStorage } from './cloudflare.storage';
 import { IUploadProvider } from './upload.interface';
 import { LocalStorage } from './local.storage';
 import { IMediaProcessor } from './media.processor.interface';
@@ -18,7 +17,9 @@ export class UploadFactory {
     switch (storageProvider) {
       case 'local':
         return new LocalStorage(process.env.UPLOAD_DIRECTORY!);
-      case 'cloudflare':
+      case 'cloudflare': {
+        const { CloudflareStorage }: typeof import('./cloudflare.storage') =
+          require('./cloudflare.storage');
         return new CloudflareStorage(
           process.env.CLOUDFLARE_ACCOUNT_ID!,
           process.env.CLOUDFLARE_ACCESS_KEY!,
@@ -27,6 +28,7 @@ export class UploadFactory {
           process.env.CLOUDFLARE_BUCKETNAME!,
           process.env.CLOUDFLARE_BUCKET_URL!
         );
+      }
       default:
         throw new Error(`Invalid storage type ${storageProvider}`);
     }
