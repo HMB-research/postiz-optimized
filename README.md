@@ -1,3 +1,16 @@
+# Postiz Optimized
+
+This community fork packages [Postiz v2.26.4](https://github.com/gitroomhq/postiz-app/releases/tag/v2.26.4) for small self-hosted installations. It uses the official application image. The optimizations live in [lean/](lean/README.md).
+
+- **New installation** — [Run the four-service stack](lean/README.md#new-installation-only) with Postiz, Redis, Temporal and one PostgreSQL server. Temporal uses PostgreSQL for workflow search.
+- **Existing deployment** — [Try the launcher override](lean/README.md#existing-installation) to remove idle processes while keeping your current databases and search index.
+
+In a [local idle benchmark](lean/README.md#idle-memory-benchmark), the four-service stack used 42% less memory than the upstream nine-service setup.
+
+The root Compose files remain upstream defaults. Switching an existing installation to the fresh-install stack requires a data migration.
+
+## Upstream project
+
 <p align="center">
   <a href="https://postiz.com/" target="_blank">
   <picture>

@@ -1,0 +1,113 @@
+# Example for a new installation. Do not attach existing Postiz or Temporal volumes.
+name: postiz-lean
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging:
+      driver: local
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?Set PG_ADMIN_PASSWORD}
+      POSTIZ_DB_PASSWORD: ${POSTIZ_DB_PASSWORD:?Set a hex POSTIZ_DB_PASSWORD}
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+
+  redis:
+    image: redis:7.2-alpine
+    restart: unless-stopped
+    logging:
+      driver: local
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+
+  temporal:
+    image: temporalio/auto-setup:1.28.1
+    restart: unless-stopped
+    logging:
+      driver: local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?Set TEMPORAL_DB_PASSWORD}
+      DBNAME: temporal
+      VISIBILITY_DBNAME: temporal_visibility
+      ENABLE_ES: "false"
+      SKIP_DB_CREATE: "true"
+      # Leave the three SQL Text slots available for Postiz's two attributes.
+      SKIP_ADD_CUSTOM_SEARCH_ATTRIBUTES: "true"
+      SQL_MAX_CONNS: "8"
+      SQL_MAX_IDLE_CONNS: "2"
+      SQL_VIS_MAX_CONNS: "4"
+      SQL_VIS_MAX_IDLE_CONNS: "1"
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "search-attribute", "list", "--namespace", "default", "--address", "temporal:7233"]
+      interval: 30s
+      start_period: 60s
+      timeout: 10s
+      retries: 5
+
+  postiz:
+    extends:
+      file: direct.yaml
+      service: postiz
+    image: ghcr.io/gitroomhq/postiz-app:v2.26.4
+    restart: unless-stopped
+    logging:
+      driver: local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4007:5000"
+    env_file:
+      - path: ./providers.env
+        required: false
+    environment:
+      MAIN_URL: ${POSTIZ_URL:-http://localhost:4007}
+      FRONTEND_URL: ${POSTIZ_URL:-http://localhost:4007}
+      NEXT_PUBLIC_BACKEND_URL: ${POSTIZ_URL:-http://localhost:4007}/api
+      BACKEND_INTERNAL_URL: http://localhost:3000
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      DATABASE_URL: postgresql://postiz:${POSTIZ_DB_PASSWORD:?Set a hex POSTIZ_DB_PASSWORD}@postgres:5432/postiz?connection_limit=5
+      REDIS_URL: redis://redis:6379
+      TEMPORAL_ADDRESS: temporal:7233
+      IS_GENERAL: "true"
+      DISABLE_REGISTRATION: "${DISABLE_REGISTRATION:-false}"
+      RUN_CRON: "true"
+      STORAGE_PROVIDER: local
+      UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
+      API_LIMIT: "30"
+      EXCLUDE_QUEUE: "${EXCLUDE_QUEUE:-}"
+      HIDDEN_PROVIDERS: "${HIDDEN_PROVIDERS:-}"
+    volumes:
+      - uploads:/uploads
+      - config:/config
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  config:

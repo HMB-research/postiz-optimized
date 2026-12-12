@@ -1,0 +1,15 @@
+# Add to an existing v2.26.4 Compose project using a second -f argument.
+services:
+  postiz:
+    stop_grace_period: 45s
+    volumes:
+      - ./ecosystem.config.js:/app/ecosystem.config.js:ro
+    # Keep database synchronization and use the client already built into the image.
+    command:
+      - sh
+      - -ec
+      - |
+        sed 's/^worker_processes[[:space:]]*auto;/worker_processes 1;/' /etc/nginx/nginx.conf > /run/postiz-nginx.conf
+        nginx -c /run/postiz-nginx.conf
+        ./node_modules/.bin/prisma db push --skip-generate --schema ./libraries/nestjs-libraries/src/database/prisma/schema.prisma
+        exec pm2-runtime start /app/ecosystem.config.js

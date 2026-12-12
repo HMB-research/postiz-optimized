@@ -2,6 +2,8 @@
 # any half-built stuff in the build context as a pre-caution (also saves copying
 # 180k files in node_modules that isn't used!).
 **/node_modules
+lean/.env
+lean/providers.env
 node_modules/*
 node_modules
 docker-data/*
