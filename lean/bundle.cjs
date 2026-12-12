@@ -25,32 +25,39 @@ async function bundle() {
     'send.email.workflow',
     'streak.workflow',
   ];
-  await build({
-    stdin: {
-      contents: names.map((name) => `export * from './${name}.js';`).join('\n'),
-      resolveDir: root + '/workflows',
-    },
-    platform: 'node',
-    format: 'cjs',
-    target: 'node22',
-    bundle: true,
-    packages: 'external',
-    keepNames: true,
-    outfile:
-      'apps/backend/dist/libraries/nestjs-libraries/src/queue/workflows.js',
-    banner: { js: "const Date = require('./runtime').WorkflowDate;" },
-    plugins: [
-      {
-        name: 'postgres-activities',
-        setup(builder) {
-          builder.onResolve({ filter: /^@temporalio\/workflow$/ }, () => ({
-            path: './runtime',
-            external: true,
-          }));
-        },
+  for (const scheduler of ['queue', 'lite'])
+    await build({
+      stdin: {
+        contents: names
+          .map((name) => `export * from './${name}.js';`)
+          .join('\n'),
+        resolveDir: root + '/workflows',
       },
-    ],
-  });
+      platform: 'node',
+      format: 'cjs',
+      target: 'node22',
+      bundle: true,
+      packages: 'external',
+      keepNames: true,
+      outfile: `apps/backend/dist/libraries/nestjs-libraries/src/${scheduler}/workflows.js`,
+      banner: { js: "const Date = require('./runtime').WorkflowDate;" },
+      plugins: [
+        {
+          name: 'postgres-activities',
+          setup(builder) {
+            if (scheduler === 'lite') {
+              builder.onResolve({ filter: /^dayjs$/ }, () => ({
+                path: require.resolve('dayjs'),
+              }));
+            }
+            builder.onResolve({ filter: /^@temporalio\/workflow$/ }, () => ({
+              path: './runtime',
+              external: true,
+            }));
+          },
+        },
+      ],
+    });
 }
 bundle().catch((err) => {
   console.error(err);

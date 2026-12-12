@@ -4,6 +4,11 @@ WORKDIR /work
 COPY lean/dispatcher/ ./
 RUN cargo build --locked --release
 
+FROM rust:1.90-slim-bookworm AS gateway
+WORKDIR /work
+COPY lean/gateway/ ./
+RUN cargo build --locked --release
+
 FROM node:22.23.4-bookworm-slim AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/* && npm install -g pnpm@12.29.0
@@ -42,11 +47,11 @@ COPY lean/bundle.cjs lean/
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
     pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs
 
-FROM node:22.23.4-bookworm-slim AS runtime
+FROM node:22.23.4-bookworm-slim AS common
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends nginx openssl ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && adduser --system --group --home /www www && chown -R www:www /var/lib/nginx
+    && adduser --system --group --home /www www
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 COPY --from=production /app/node_modules node_modules/
 COPY --from=servers /app/node_modules/.prisma node_modules/.prisma/
@@ -55,9 +60,19 @@ COPY --from=frontend /app/apps/frontend/.next apps/frontend/.next/
 COPY --from=frontend /app/apps/frontend/public apps/frontend/public/
 COPY apps/frontend/package.json apps/frontend/next.config.js apps/frontend/
 COPY --from=servers /app/apps/backend/dist apps/backend/dist/
+COPY libraries/nestjs-libraries/src/database/prisma/schema.prisma libraries/nestjs-libraries/src/database/prisma/
+COPY prisma.config.ts ./
+
+FROM common AS lite
+COPY --from=gateway /work/target/release/postiz-gateway /usr/local/bin/
+COPY lean/lite.sh lean/lite.cjs ./
+CMD ["bash", "/app/lite.sh"]
+
+FROM common AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends nginx \
+    && rm -rf /var/lib/apt/lists/* && chown -R www:www /var/lib/nginx
 COPY --from=servers /app/apps/orchestrator/dist apps/orchestrator/dist/
 COPY --from=dispatcher /work/target/release/postiz-dispatch /usr/local/bin/
-COPY libraries/nestjs-libraries/src/database/prisma/schema.prisma libraries/nestjs-libraries/src/database/prisma/
 COPY var/docker/nginx.conf /etc/nginx/nginx.conf
-COPY lean/start.sh lean/standby.cjs prisma.config.ts ./
+COPY lean/start.sh lean/standby.cjs ./
 CMD ["bash", "/app/start.sh"]

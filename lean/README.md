@@ -2,6 +2,43 @@
 
 This deployment targets [Postiz v2.26.4](https://github.com/gitroomhq/postiz-app/tree/v2.26.4). The default configuration uses the published image. Source builds are optional. Use Docker Compose 2.24 or newer. Test publishing with your providers and media sizes before switching production traffic.
 
+## Postiz Lite
+
+[Lite Compose](lite.yaml) runs an always-on API and worker in one application container alongside PostgreSQL 17. It targets a **new, single-host installation** with modest traffic. The DBOS SDK handles durable execution. The adapter for Postiz workflows is new. Use the existing Temporal deployment for a production instance until you have validated your own providers, retries and recovery.
+
+Start from the repository root with a fresh checkout. Use a host with enough memory to build Next.js and Nest, or build on a larger machine and transfer the image. Running memory is much lower than build and database synchronization peaks.
+
+```sh
+cd lean
+(
+  set -euC
+  umask 077
+  for key in PG_ADMIN_PASSWORD POSTIZ_DB_PASSWORD JWT_SECRET; do
+    printf '%s=%s\n' "$key" "$(openssl rand -hex 32)"
+  done > .env
+)
+export COMPOSE_FILE=lite.yaml
+docker compose config --quiet
+docker compose up -d --build
+docker compose logs -f postiz
+```
+
+After the backend reports that it has started, leave the log viewer and run `./check.sh`. Open http://localhost:4007. Keep COMPOSE_FILE set in each shell. For public access set POSTIZ_URL in .env to your HTTPS origin and put a TLS reverse proxy in front of the loopback port. Set DISABLE_REGISTRATION=true after creating the first user. Provider secrets go in providers.env. Preserve JWT_SECRET alongside database and upload backups. It protects workflow inputs, step payloads, results and signals. Treat database backups as sensitive, including OAuth cache values.
+
+### How Lite works
+
+- The Rust Axum gateway streams requests and responses, handles byte ranges for uploaded media and serves compiled Next assets with immutable caching. A Rust header probe reads the dimensions of supported local images. Other formats, remote media and transformations keep their existing processing paths.
+- The API, DBOS and dynamic UI share a Node process. The first dynamic page initializes Next.js once. It stays resident. Login, organization selection, translations and access checks still run through Next.js. The application has no idle shutdown. CPU-intensive activities can delay API requests.
+- PostgreSQL stores the workflow ID index, expiration times, atomic cache leases and upload lists. User lookups by ID use parameterized SQL. Most application queries still use Prisma. API throttling is local to the single process and resets on restart.
+- DBOS runs in the application database, using the dbos and postiz_lite schemas. The service processes one activity at a time per provider queue. A scheduled post can retain a waiting workflow in memory. Large backlogs, media and AI activity need separate load testing. Terminal workflow history becomes eligible for hourly cleanup after seven days.
+- A claim precedes single-attempt provider calls. If the worker exits between the claim and the recorded response, recovery reports an uncertain outcome. Check the provider before manually retrying. This can leave an unsent post requiring attention. It cannot guarantee exactly-once delivery to an external API.
+
+**Deployment boundaries.** The initialization script creates a Lite schema on an empty volume. Startup checks that marker before Prisma sync. Keep the Lite database, Compose project and connected channels separate from both other schedulers. There is no workflow migration. To stop Lite, run `docker compose -f lite.yaml down` without deleting volumes. Before reverting to another scheduler, reconcile pending, successful and uncertain posts with the provider. Never run two schedulers on the same channels.
+
+### Reproduce the Lite measurements
+
+On a disposable project run `./measure-lite.sh` immediately after startup, before opening the UI or running readiness checks. It measures API-only idle, idle after visiting the auth page, and requests after loading integrations, MCP and OAuth discovery. It saves five Docker samples ten seconds apart per phase, plus first and repeat HTTP timings. To exercise static JavaScript, media ranges, image dimensions and download headers, run `./tests/lite-http.sh` against a disposable Lite stack. It creates and removes two local upload fixtures.
+
 ## Existing installation
 
 Try the startup change in staging first. It keeps the existing Postiz image, storage, databases, Redis and Temporal configuration. It starts a single nginx worker, synchronizes the database with the bundled Prisma CLI and reuses the generated client. It launches the three Node entry points directly with pm2-runtime. This removes five pnpm wrappers, three dotenv wrappers and a log follower. A single nginx worker suits light traffic. Revisit this setting for many simultaneous uploads.
@@ -125,12 +162,12 @@ sleep 60
 
 ### Regression tests
 
-From the repository root, install the locked dependencies and provide a disposable, empty PostgreSQL database named queue_test in POSTIZ_TEST_DATABASE_URL. The dispatcher test truncates the jobs table in this test database. Use a dedicated test instance.
+From the repository root, install the locked dependencies and provide a disposable, empty PostgreSQL database named queue_test in POSTIZ_TEST_DATABASE_URL. The dispatcher test truncates the jobs table in this test database. Run these files serially because Lite and the Rust dispatcher use the same exclusive database lock. Use a dedicated test instance.
 
 ```sh
 pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs
 cargo build --manifest-path lean/dispatcher/Cargo.toml --release --locked
-POSTIZ_DISPATCH_BIN="$PWD/lean/dispatcher/target/release/postiz-dispatch" node --test lean/tests/*.test.cjs
+POSTIZ_DISPATCH_BIN="$PWD/lean/dispatcher/target/release/postiz-dispatch" node --test --test-concurrency=1 lean/tests/*.test.cjs
 ```
 
 ## Standby for intermittent use

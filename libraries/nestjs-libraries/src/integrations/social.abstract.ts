@@ -326,6 +326,19 @@ export abstract class SocialAbstract {
   protected async getImageDimensions(
     path: string
   ): Promise<{ width: number; height: number }> {
+    if (process.env.POSTIZ_SCHEDULER === 'dbos' && /^\/?uploads\//.test(path)) {
+      const file = this.localMediaPath('/' + path.replace(/^\//, ''));
+      try {
+        const { execFile } = require('node:child_process');
+        const { stdout } = await require('node:util').promisify(execFile)(
+          'postiz-gateway', [file], { timeout: 5000 }
+        );
+        const [width, height] = stdout.trim().split(' ').map(Number);
+        if (width && height) return { width, height };
+      } catch {
+        // Fall back to the existing reader for unsupported formats.
+      }
+    }
     // Stored media paths are relative (e.g. "uploads/x.png"); resolve them to a
     // fetchable URL the same way posts.service.updateMedia does.
     const url =

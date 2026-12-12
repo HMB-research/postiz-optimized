@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import {
   Activity,
   ActivityMethod,
-  TemporalService,
-} from 'nestjs-temporal-core';
+  WorkflowService,
+} from '@gitroom/nestjs-libraries/temporal/bindings';
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import {
   NotificationService,
@@ -104,7 +104,7 @@ export class PostActivity {
     private _integrationService: IntegrationService,
     private _refreshIntegrationService: RefreshIntegrationService,
     private _webhookService: WebhooksService,
-    private _temporalService: TemporalService,
+    private _temporalService: WorkflowService,
     private _subscriptionService: SubscriptionService
   ) {}
 

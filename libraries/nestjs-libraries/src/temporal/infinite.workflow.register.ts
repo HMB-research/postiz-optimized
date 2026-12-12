@@ -1,11 +1,11 @@
-import { Global, Injectable, Module, OnModuleInit } from '@nestjs/common';
-import { TemporalService } from 'nestjs-temporal-core';
+import { Global, Injectable, Module, OnApplicationBootstrap } from '@nestjs/common';
+import { WorkflowService } from '@gitroom/nestjs-libraries/temporal/bindings';
 
 @Injectable()
-export class InfiniteWorkflowRegister implements OnModuleInit {
-  constructor(private _temporalService: TemporalService) {}
+export class InfiniteWorkflowRegister implements OnApplicationBootstrap {
+  constructor(private _temporalService: WorkflowService) {}
 
-  async onModuleInit(): Promise<void> {
+  async onApplicationBootstrap(): Promise<void> {
     if (!!process.env.RUN_CRON) {
       try {
         await this._temporalService.client
@@ -14,7 +14,9 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
             workflowId: 'missing-post-workflow',
             taskQueue: 'main',
           });
-      } catch (err) {}
+      } catch (err) {
+        if (process.env.POSTIZ_SCHEDULER === 'dbos') throw err;
+      }
 
       try {
         await this._temporalService.client
@@ -23,7 +25,9 @@ export class InfiniteWorkflowRegister implements OnModuleInit {
             workflowId: 'automation-cleanup-workflow',
             taskQueue: 'main',
           });
-      } catch (err) {}
+      } catch (err) {
+        if (process.env.POSTIZ_SCHEDULER === 'dbos') throw err;
+      }
     }
   }
 }

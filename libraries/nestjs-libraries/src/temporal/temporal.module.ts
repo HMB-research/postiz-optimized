@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import { TemporalModule } from 'nestjs-temporal-core';
+import { WorkflowService } from './bindings';
 import { socialIntegrationList } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { emailQueues } from '@gitroom/nestjs-libraries/temporal/email.queues';
 
@@ -27,11 +27,14 @@ export const getTemporalModule = (
   );
 
   const bundle = path && resolve(dirname(path), '..', 'workflows.bundle.js');
-  const workflows = bundle && existsSync(bundle)
-    ? { workflowBundle: { codePath: bundle } }
-    : { workflowsPath: path! };
+  const workflows =
+    bundle && existsSync(bundle)
+      ? { workflowBundle: { codePath: bundle } }
+      : { workflowsPath: path! };
 
-  return TemporalModule.register({
+  const { TemporalModule, TemporalService } =
+    require('nestjs-temporal-core') as typeof import('nestjs-temporal-core');
+  const module = TemporalModule.register({
     isGlobal: true,
     connection: {
       address: process.env.TEMPORAL_ADDRESS || 'localhost:7233',
@@ -104,4 +107,12 @@ export const getTemporalModule = (
         }
       : {}),
   });
+  return {
+    ...module,
+    providers: [
+      ...(module.providers || []),
+      { provide: WorkflowService, useExisting: TemporalService },
+    ],
+    exports: [...(module.exports || []), WorkflowService],
+  };
 };

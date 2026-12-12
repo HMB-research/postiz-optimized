@@ -1,0 +1,67 @@
+# Example for a new installation. Do not attach existing Postiz or Temporal volumes.
+name: postiz-lite
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    command: ["postgres", "-c", "shared_buffers=16MB", "-c", "max_connections=30", "-c", "work_mem=2MB", "-c", "jit=off"]
+    restart: unless-stopped
+    logging:
+      driver: local
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?Set PG_ADMIN_PASSWORD}
+      POSTIZ_DB_PASSWORD: ${POSTIZ_DB_PASSWORD:?Set a hex POSTIZ_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./lite-init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+
+  postiz:
+    image: postiz-lite:local
+    build:
+      context: ..
+      dockerfile: lean/Dockerfile
+      target: lite
+    pull_policy: never
+    init: true
+    stop_grace_period: 45s
+    restart: unless-stopped
+    logging:
+      driver: local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4007:5000"
+    env_file:
+      - path: ./providers.env
+        required: false
+    environment:
+      POSTIZ_SCHEDULER: dbos
+      MALLOC_ARENA_MAX: "2"
+      MAIN_URL: ${POSTIZ_URL:-http://localhost:4007}
+      FRONTEND_URL: ${POSTIZ_URL:-http://localhost:4007}
+      NEXT_PUBLIC_BACKEND_URL: ${POSTIZ_URL:-http://localhost:4007}/api
+      BACKEND_INTERNAL_URL: http://127.0.0.1:3000
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      DATABASE_URL: postgresql://postiz:${POSTIZ_DB_PASSWORD:?Set a hex POSTIZ_DB_PASSWORD}@postgres:5432/postiz?connection_limit=5
+      IS_GENERAL: "true"
+      DISABLE_REGISTRATION: "${DISABLE_REGISTRATION:-false}"
+      RUN_CRON: "true"
+      STORAGE_PROVIDER: local
+      UPLOAD_DIRECTORY: /uploads
+      NEXT_PUBLIC_UPLOAD_DIRECTORY: /uploads
+      API_LIMIT: "30"
+      HIDDEN_PROVIDERS: "${HIDDEN_PROVIDERS:-}"
+    volumes:
+      - uploads:/uploads
+      - config:/config
+
+volumes:
+  pgdata:
+  uploads:
+  config:

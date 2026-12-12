@@ -1,5 +1,23 @@
 # Postiz Optimized changelog
 
+## 2026-12-12 · Postiz Lite
+
+[Postiz Lite](lean/README.md#postiz-lite) runs the application and PostgreSQL in two containers. The API and DBOS worker stay online. An Axum gateway streams HTTP traffic and serves media and static assets. Next.js shares the API process after the first dynamic page request. PostgreSQL handles expiring cache entries, atomic locks, upload lists and workflow recovery. Lite is opt-in for fresh installations. Keep existing Temporal and PostgreSQL scheduler projects separate.
+
+**Measured savings against the prior always-on PostgreSQL build** were 87.3 MiB (25.0%) after loading the UI and 31.7 MiB (6.0%) during light traffic. CPU use increased. The previous build ran the Rust dispatcher and Redis. Both builds had cron enabled and no connected accounts.
+
+| Whole-project median | Prior memory | Lite memory | Prior CPU | Lite CPU |
+| --- | ---: | ---: | ---: | ---: |
+| API only, before UI initialization | — | [211.8 MiB](lean/benchmarks/lite-api.csv) | — | 1.96% |
+| Idle after auth page and API | [348.6 MiB](lean/benchmarks/always-on-postgres.csv) | [261.3 MiB](lean/benchmarks/lite-idle.csv) | 0.13% | 1.48% |
+| Light traffic with providers and MCP loaded | [530.6 MiB](lean/benchmarks/always-on-active-postgres.csv) | [498.9 MiB](lean/benchmarks/lite-active.csv) | 0.12% | 1.85% |
+
+The UI-loaded median exceeded the 256 MiB goal by 5.3 MiB. A separate [allocator trial](lean/benchmarks/lite-allocator-trial.csv) used 256.6 MiB at idle with MALLOC_ARENA_MAX=1, MALLOC_TRIM_THRESHOLD_=65536 and NODE_OPTIONS=--max-semi-space-size=2. The small change and untested throughput impact did not justify enabling those settings by default. The [first auth page](lean/benchmarks/lite-latency.csv) took 734 ms and the repeat took 16 ms. The API stayed online throughout.
+
+Each number is the median of five Docker project totals sampled ten seconds apart. CPU percentages use one logical core as 100%. The idle samples followed a minute without traffic. The active run requested integrations, unauthenticated MCP and OAuth discovery, then auth and registration every ten seconds. These are separate runs on the same host. The 498.9 MiB result excludes real provider traffic, AI inference, large uploads, startup and build peaks. It cannot establish a 512 MiB host requirement.
+
+All 21 local tests passed. A worker exited at the mock publish boundary and the recovered workflow marked the post as an error without a second send. Both maintenance workflows resumed with their original run IDs after a container restart. Smoke checks covered local account creation, authenticated API and UI requests, static assets, media ranges and content headers, plus the earlier PostgreSQL and embedded Temporal deployments. No live posts were sent.
+
 ## 2026-12-12 · Optional standby for intermittent use
 
 The [standby overlay](lean/README.md#standby-for-intermittent-use) releases idle Node processes. A small Rust supervisor retains the listening sockets. The PostgreSQL configuration can sleep between scheduled jobs. With Temporal, the backend hosts the worker and stays online while the frontend sleeps. Both modes defer loading the HTML sanitizer, server DOM, full Google APIs, R2 client, PDF converter and OpenAI client until needed.

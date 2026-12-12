@@ -1,0 +1,5 @@
+pass,path,status,seconds
+1,/auth,200,0.734117
+1,/api/auth/can-register,200,0.009552
+2,/auth,200,0.015903
+2,/api/auth/can-register,200,0.002423

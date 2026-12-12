@@ -1,4 +1,3 @@
-import { HealthController } from '@gitroom/orchestrator/health.controller';
 import { OptionalServices } from '@gitroom/backend/optional.services';
 import { Global, Module } from '@nestjs/common';
 import { DatabaseModule } from '@gitroom/nestjs-libraries/database/prisma/database.module';
@@ -19,9 +18,14 @@ import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis'
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 
 // Only source builds have a precompiled Temporal bundle next to the server.
+const lite = process.env.POSTIZ_SCHEDULER === 'dbos';
 const embedded =
+  !lite &&
   process.env.POSTIZ_EMBED_WORKER === 'true' &&
   process.env.POSTIZ_SCHEDULER !== 'postgres';
+
+const controllers: (typeof import('@gitroom/orchestrator/health.controller').HealthController)[] =
+  embedded ? [require('../../orchestrator/src/health.controller').HealthController] : [];
 
 const activities: typeof import('@gitroom/orchestrator/activities').activities =
   embedded ? require('../../orchestrator/src/activities').activities : [];
@@ -35,25 +39,31 @@ const activities: typeof import('@gitroom/orchestrator/activities').activities =
     PublicApiModule,
     ThirdPartyModule,
     VideoModule,
-    ...(process.env.POSTIZ_SCHEDULER === 'postgres'
+    ...(lite
       ? [
-          import('../../../libraries/nestjs-libraries/src/queue/queue.module').then(
-            ({ QueueModule }) => ({
-              module: QueueModule,
-              global: true,
-            })
+          import('../../../libraries/nestjs-libraries/src/lite/lite.module').then(
+            ({ LiteModule }) => ({ module: LiteModule, global: true })
           ),
         ]
-      : [
-          embedded
-            ? getTemporalModule(
-                true,
-                process.env.POSTIZ_WORKFLOWS_PATH,
-                activities
-              )
-            : getTemporalModule(false),
-          TemporalRegisterMissingSearchAttributesModule,
-        ]),
+      : process.env.POSTIZ_SCHEDULER === 'postgres'
+        ? [
+            import('../../../libraries/nestjs-libraries/src/queue/queue.module').then(
+              ({ QueueModule }) => ({
+                module: QueueModule,
+                global: true,
+              })
+            ),
+          ]
+        : [
+            embedded
+              ? getTemporalModule(
+                  true,
+                  process.env.POSTIZ_WORKFLOWS_PATH,
+                  activities
+                )
+              : getTemporalModule(false),
+            TemporalRegisterMissingSearchAttributesModule,
+          ]),
     InfiniteWorkflowRegisterModule,
     ThrottlerModule.forRoot({
       throttlers: [
@@ -62,10 +72,10 @@ const activities: typeof import('@gitroom/orchestrator/activities').activities =
           limit: process.env.API_LIMIT ? Number(process.env.API_LIMIT) : 90,
         },
       ],
-      storage: new ThrottlerStorageRedisService(ioRedis),
+      ...(!lite && { storage: new ThrottlerStorageRedisService(ioRedis) }),
     }),
   ],
-  controllers: embedded ? [HealthController] : [],
+  controllers,
   providers: [
     ...activities,
     OptionalServices,
