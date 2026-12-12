@@ -32,6 +32,7 @@ After the backend reports that it has started, leave the log viewer and run `./c
 - Listing integrations skips the Google API catalog. Google clients, Stripe, Neynar and SMTP load when used. Sentry loads when configured. MCP discovery and rejected requests skip the AI tool server. Expect higher memory use and initial latency when an authenticated request first loads those tools.
 - PostgreSQL stores the workflow ID index, expiration times, atomic cache leases and upload lists. User lookups by ID use parameterized SQL. Most application queries still use Prisma. API throttling is local to the single process and resets on restart.
 - DBOS runs in the application database, using the dbos and postiz_lite schemas. The service processes one activity at a time per provider queue. For a newly scheduled post, the scheduler reads the saved UTC publish date in the enqueue transaction. DBOS holds the job in PostgreSQL until it is due. Queue polling and provider load can delay publication. Existing waiting workflows, repeat intervals and token refreshes can still retain timers in memory. Large backlogs, media and AI activity need separate load testing. Terminal workflow history becomes eligible for hourly cleanup after seven days.
+- After an empty queue check, Lite pauses DBOS queue dispatch. A PostgreSQL trigger on dbos.workflow_status wakes it for new work and delayed posts that become ready. The scheduler listens on its existing lock connection. Running workflows and DBOS deadline checks continue. Lite checks the durable queue every five seconds as a fallback. With work ready, the queue polls every 250 ms and checks whether it can pause every three seconds.
 - A claim precedes single-attempt provider calls. If the worker exits between the claim and the recorded response, recovery reports an uncertain outcome. Check the provider before manually retrying. This can leave an unsent post requiring attention. It cannot guarantee exactly-once delivery to an external API.
 
 **Deployment boundaries.** The initialization script creates a Lite schema on an empty volume. Startup checks that marker before Prisma sync. Keep the Lite database, Compose project and connected channels separate from both other schedulers. There is no workflow migration. To stop Lite, run `docker compose -f lite.yaml down` without deleting volumes. Before reverting to another scheduler, reconcile pending, successful and uncertain posts with the provider. Never run two schedulers on the same channels.
@@ -41,6 +42,21 @@ After the backend reports that it has started, leave the log viewer and run `./c
 On a disposable project run `./measure-lite.sh` immediately after startup, before opening the UI or running readiness checks. It measures API-only idle, idle after visiting the auth page, and light traffic after listing integrations, requesting MCP without credentials and fetching OAuth discovery metadata. It saves five Docker samples ten seconds apart per phase, plus first and repeat HTTP timings. To exercise static JavaScript, media ranges, image dimensions and download headers, run `./tests/lite-http.sh` against a disposable Lite stack. It creates and removes two local upload fixtures.
 
 To measure future-post overhead separately, run `./measure-backlog.sh postiz-lite:local` from this directory. The script starts a disposable PostgreSQL 17 container with statement statistics and a worker from the specified image. It enqueues 500 synthetic posts one day ahead, waits for them to settle and counts workflow status and notification reads for 30 seconds. The heap figures are for that worker after explicit garbage collection. No real provider is called. Run the same script with the previous image to compare [results](benchmarks/on-demand-backlog.csv).
+
+### Measure Lite CPU
+
+Run the following on the local Linux Docker host with cgroup v2 and Python 3, from the lean directory with the Lite Compose project selected. Use a fresh project for each image. The test visits the auth page and registration API with no connected providers.
+
+```sh
+./check.sh
+sleep 60
+./measure-cpu.py --label lite > cpu-idle.csv
+./measure-cpu.py --label lite --traffic > cpu-traffic.csv
+```
+
+The script sums CPU time across the application and database over six ten-second intervals. It writes one row per container per interval and prints the median project CPU to stderr. Memory is the cgroup's current usage minus inactive file pages. Traffic mode first requests integrations, unauthenticated MCP and OAuth discovery, waits ten seconds, then requests the auth page and registration status every ten seconds. Compare the [recorded results](../CHANGELOG.md#lite-cpu-usage) within the same measurement method.
+
+**Rolling back the CPU change.** Stop the new application before starting the previous Lite image on the same Lite database. The previous version polls without listening. The extra trigger can remain in place. To remove it after stopping the application, run `DROP TRIGGER IF EXISTS postiz_lite_ready ON dbos.workflow_status` and then `DROP FUNCTION IF EXISTS postiz_lite.wake_dispatch()` as the Lite database owner. The new image recreates both objects at startup.
 
 ## Existing installation
 

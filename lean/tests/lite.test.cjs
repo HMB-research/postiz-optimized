@@ -365,3 +365,32 @@ test(
     assert.ok(checked >= due);
   }
 );
+
+test(
+  'PostgreSQL wakes the idle dispatcher before its fallback check',
+  { timeout: 20000 },
+  async (t) => {
+    const { DBOS } = require('@dbos-inc/dbos-sdk');
+    const deactivate = DBOS.deactivateEventReceivers.bind(DBOS);
+    const paused = Promise.withResolvers();
+    t.mock.method(DBOS, 'deactivateEventReceivers', async () => {
+      await deactivate();
+      paused.resolve();
+    });
+    const enqueue = () => store.start('probe', { workflowId: randomUUID() });
+    tasks.set('readSecret', async () => secret);
+    await (await enqueue()).result();
+    await paused.promise;
+    const started = Date.now();
+    const notified = new Promise((resolve) =>
+      store.owner.once('notification', resolve)
+    );
+    const handle = await enqueue();
+    assert.equal((await notified).channel, 'postiz_lite_ready');
+    assert.equal(await handle.result(), secret);
+    assert.ok(
+      Date.now() - started < 4500,
+      'expected a notification wake before the five-second safety check'
+    );
+  }
+);
