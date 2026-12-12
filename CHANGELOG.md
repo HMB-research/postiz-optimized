@@ -1,5 +1,7 @@
 # Postiz Optimized changelog
 
+[Compare memory by iteration](README.md#memory-by-iteration) from the upstream deployment through Lite, including standby, light traffic and authenticated MCP.
+
 ## 2026-12-12 · Load optional services on demand
 
 Listing integrations now skips the Google API catalog. YouTube and Google Business Profile use the relevant API modules. MCP discovery, preflight and rejected credentials skip Mastra initialization. The first authenticated MCP request initializes the servers, and concurrent requests share that work. The backend loads Sentry when a DSN is configured. Stripe, Neynar and SMTP clients initialize on first use.
@@ -21,7 +23,7 @@ All 29 local tests passed, including delayed job recovery, replacement, cancella
 
 [Postiz Lite](lean/README.md#postiz-lite) runs the application and PostgreSQL in two containers. The API and DBOS worker stay online. An Axum gateway streams HTTP traffic and serves media and static assets. Next.js shares the API process after the first dynamic page request. PostgreSQL handles expiring cache entries, atomic locks, upload lists and workflow recovery. Lite is opt-in for fresh installations. Keep existing Temporal and PostgreSQL scheduler projects separate.
 
-**Measured savings against the prior always-on PostgreSQL build** were 87.3 MiB (25.0%) after loading the UI and 31.7 MiB (6.0%) during light traffic. CPU use increased. The previous build ran the Rust dispatcher and Redis. Both builds had cron enabled and no connected accounts.
+**Measured savings against the prior always-on PostgreSQL build** were 87.3 MiB (25.1%) after loading the UI and 31.6 MiB (6.0%) during light traffic. CPU use increased. The previous build ran the Rust dispatcher and Redis. Both builds had cron enabled and no connected accounts.
 
 | Whole-project median | Prior memory | Lite memory | Prior CPU | Lite CPU |
 | --- | ---: | ---: | ---: | ---: |
