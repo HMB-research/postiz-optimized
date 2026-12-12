@@ -1,0 +1,9 @@
+services:
+  postiz:
+    image: postiz-optimized:local
+    init: true
+    command: ["bash", "/app/start.sh"]
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: lean/Dockerfile

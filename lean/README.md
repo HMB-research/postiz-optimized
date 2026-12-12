@@ -1,6 +1,6 @@
 # Lower-memory Postiz on a single host
 
-This deployment targets [Postiz v2.26.4](https://github.com/gitroomhq/postiz-app/tree/v2.26.4). It uses the published image. No source build is needed. Use Docker Compose 2.24 or newer. Test publishing with your providers and media sizes before switching production traffic.
+This deployment targets [Postiz v2.26.4](https://github.com/gitroomhq/postiz-app/tree/v2.26.4). The default configuration uses the published image. Source builds are optional. Use Docker Compose 2.24 or newer. Test publishing with your providers and media sizes before switching production traffic.
 
 ## Existing installation
 
@@ -71,3 +71,62 @@ done
 ```
 
 This short test had no connected accounts or media jobs. It measures idle memory only. Allow extra memory for startup, file processing and concurrent posts. Keep the upstream stack if you need separate database capacity or Elasticsearch-backed visibility.
+
+## Build from source
+
+Use a fresh checkout and a new Compose project. Follow the credential generation steps under [New installation](#new-installation-only), stopping before the first Compose command. In the lean directory choose **one** overlay and keep it for all subsequent commands. The first build needs substantially more disk space and memory than running the image.
+
+```sh
+# Recommended source configuration
+export COMPOSE_FILE=compose.yaml:source.yaml
+# For a separate, empty test deployment only, use this instead
+# export COMPOSE_FILE=compose.yaml:postgres.yaml
+
+docker compose config --quiet
+docker compose up -d --build
+./check.sh
+```
+
+The image includes a production dependency tree, generated database client, compiled servers, Next.js output, workflow bundles and the Rust dispatcher. Docker init reaps child processes. If a server exits, the launcher stops its siblings and Compose restarts the container. Temporal remains the default. Provider SDKs and AI services initialize on demand, so allow time and memory for first use. Remote imports stream through file type and size checks. Processing an uploaded video can still use substantial memory.
+
+### Experimental PostgreSQL scheduler
+
+The postgres overlay starts three services. The Rust process owns a PostgreSQL advisory lock, listens for job notifications and wakes for the next timer. The backend executes activities one workflow turn at a time. A long activity can delay other posts. The adapter implements the workflows in this build. It has no Temporal history import, worker scaling, per-provider queue exclusion or Temporal UI. Use the private Compose database network. The dispatcher has no TLS support.
+
+Keep JWT_SECRET stable and back it up with the database. Changing it makes existing activity history unreadable. Protect the entire database and backups, including job arguments and signals. Completed rows expire after seven days. If a single-attempt publish is interrupted, check the provider before retrying manually. A provider might have accepted the post before the response was lost.
+
+Do not switch schedulers on a live installation. Test on disconnected accounts and separate volumes. To roll back, stop the test project with its original Compose files, restore the previous image and matching database backup, and verify pending posts before reconnecting channels. Never start both schedulers for the same accounts.
+
+## Source build measurements
+
+Both isolated projects used the same local build, cron enabled, no connected accounts and no media jobs. We restarted the app containers, ran the readiness checks, waited a minute and sampled the running containers every ten seconds. We then requested the integration list, unauthenticated MCP endpoint and dynamic OAuth metadata, waited at least another minute and sampled again. The responses were HTTP 200, 401 and 200 respectively. The second sample set shows the cost of loading optional services. CPU percentages are Docker snapshots where 100% is one logical core. They can fluctuate with background work.
+
+| Configuration | After readiness | After first use | Median CPU before / after |
+| --- | ---: | ---: | ---: |
+| Source with Temporal | [892.5 MiB](benchmarks/runtime-temporal.csv) | [1,032.1 MiB](benchmarks/runtime-warm-temporal.csv) | 7.40% / 12.61% |
+| Experimental PostgreSQL | [439.8 MiB](benchmarks/runtime-postgres.csv) | [566.5 MiB](benchmarks/runtime-warm-postgres.csv) | 0.12% / 0.13% |
+
+The source build with Temporal used 37.2% less idle memory than the earlier four-service measurement using the official image. The image and upstream revision changed between runs. This comparison cannot isolate individual optimizations. No numbers here predict production peak memory, throughput or delivery latency.
+
+Run the following from the lean directory with the selected COMPOSE_FILE and Python 3 installed. The script emits per-service CSV and reports the median of five project totals. Repeat on the same host with the same accounts, workflow state and request sequence after an upgrade.
+
+```sh
+./check.sh
+sleep 60
+./measure.py > idle.csv
+for path in integrations mcp .well-known/oauth-authorization-server/mcp-oauth-dynamic; do
+  curl -sS -o /dev/null -w '%{http_code}\n' "http://localhost:4007/api/$path"
+done
+sleep 60
+./measure.py > warm.csv
+```
+
+### Regression tests
+
+From the repository root, install the locked dependencies and provide a disposable, empty PostgreSQL database named queue_test in POSTIZ_TEST_DATABASE_URL. The dispatcher test truncates the jobs table in this test database. Use a dedicated test instance.
+
+```sh
+pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs
+cargo build --manifest-path lean/dispatcher/Cargo.toml --release --locked
+POSTIZ_DISPATCH_BIN="$PWD/lean/dispatcher/target/release/postiz-dispatch" node --test lean/tests/*.test.cjs
+```

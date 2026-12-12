@@ -23,3 +23,7 @@ dist
 .git
 .github
 reports
+**/.env
+**/.env.*
+**/target
+/apps/orchestrator/dist

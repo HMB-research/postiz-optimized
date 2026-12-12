@@ -51,7 +51,8 @@ export function maxSizeStream(maxSize: number) {
 export async function uploadStreamToStorage(
   storage: IUploadProvider,
   webStream: ReadableStream,
-  declaredSize = 0
+  declaredSize = 0,
+  allowed: ReadonlySet<string> = UPLOAD_ALLOWED_MIME
 ) {
   let sniffed: ReadableStream & { fileType?: { mime: string; ext: string } };
   try {
@@ -60,12 +61,14 @@ export async function uploadStreamToStorage(
     throw new BadRequestException('Failed to read file', { cause: err });
   }
   const detected = sniffed.fileType;
-  if (!detected || !UPLOAD_ALLOWED_MIME.has(detected.mime)) {
+  if (!detected || !allowed.has(detected.mime)) {
     await sniffed.cancel();
     throw new BadRequestException('Unsupported file type.');
   }
 
-  const maxSize = getMaxSize(detected.mime);
+  const maxSize = detected.mime.startsWith('audio/')
+    ? 1024 * 1024 * 1024
+    : getMaxSize(detected.mime);
   if (declaredSize > maxSize) {
     await sniffed.cancel();
     throw new BadRequestException('File is too large.');

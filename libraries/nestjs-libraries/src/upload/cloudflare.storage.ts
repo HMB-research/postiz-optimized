@@ -1,3 +1,4 @@
+import { uploadStreamToStorage } from './custom.upload.validation';
 import {
   S3Client,
   PutObjectCommand,
@@ -88,10 +89,7 @@ class CloudflareStorage implements IUploadProvider {
   async uploadSimple(path: string) {
     const dataUrl = path.startsWith('data:') ? parseDataUrl(path) : null;
 
-    let body: Buffer;
-    if (dataUrl) {
-      body = dataUrl.buffer;
-    } else {
+    if (!dataUrl) {
       if (!(await isSafePublicHttpsUrl(path))) {
         throw new Error('Unsafe URL');
       }
@@ -99,8 +97,16 @@ class CloudflareStorage implements IUploadProvider {
         // @ts-ignore — undici option, not in lib.dom fetch types
         dispatcher: ssrfSafeDispatcher,
       });
-      body = Buffer.from(await loadImage.arrayBuffer());
+      if (!loadImage.ok || !loadImage.body) {
+        await loadImage.body?.cancel();
+        throw new Error('Failed to download media');
+      }
+      const uploaded = await uploadStreamToStorage(
+        this, loadImage.body, Number(loadImage.headers.get('content-length')), ALLOWED_MIME_TYPES
+      );
+      return uploaded.path;
     }
+    const body = dataUrl.buffer;
     const detected = await fileTypeFromBuffer(body);
     if (!detected || !ALLOWED_MIME_TYPES.has(detected.mime)) {
       throw new Error('Unsupported file type.');
@@ -177,6 +183,7 @@ class CloudflareStorage implements IUploadProvider {
       // Multipart upload holds only a few parts in memory at a time instead
       // of the whole body, and does not need to know the length up front
       const upload = new Upload({
+        queueSize: 2,
         client: this._client,
         params: {
           Bucket: this._bucketName,

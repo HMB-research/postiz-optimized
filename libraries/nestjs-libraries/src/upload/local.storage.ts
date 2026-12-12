@@ -1,5 +1,7 @@
+import { writeFile } from 'node:fs/promises';
+import { uploadStreamToStorage } from './custom.upload.validation';
 import { IUploadProvider, UploadedStream } from './upload.interface';
-import { createWriteStream, mkdirSync, unlink, writeFileSync } from 'fs';
+import { createWriteStream, mkdirSync, unlink } from 'fs';
 import { resolve, sep } from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
@@ -53,10 +55,7 @@ export class LocalStorage implements IUploadProvider {
   async uploadSimple(path: string) {
     const dataUrl = path.startsWith('data:') ? parseDataUrl(path) : null;
 
-    let body: Buffer;
-    if (dataUrl) {
-      body = dataUrl.buffer;
-    } else {
+    if (!dataUrl) {
       if (!(await isSafePublicHttpsUrl(path))) {
         throw new Error('Unsafe URL');
       }
@@ -64,8 +63,16 @@ export class LocalStorage implements IUploadProvider {
         // @ts-ignore — undici option, not in lib.dom fetch types
         dispatcher: ssrfSafeDispatcher,
       });
-      body = Buffer.from(await loadImage.arrayBuffer());
+      if (!loadImage.ok || !loadImage.body) {
+        await loadImage.body?.cancel();
+        throw new Error('Failed to download media');
+      }
+      const uploaded = await uploadStreamToStorage(
+        this, loadImage.body, Number(loadImage.headers.get('content-length')), LOCAL_STORAGE_ALLOWED_MIME
+      );
+      return uploaded.path;
     }
+    const body = dataUrl.buffer;
 
     // Never trust the claimed mime/extension (data URL header, remote
     // content-type, or URL path): sniff the real type from the bytes and
@@ -79,7 +86,7 @@ export class LocalStorage implements IUploadProvider {
 
     const { filePath, path: publicUrl } = this.newFilePath(detected.ext);
     // Logic to save the file to the filesystem goes here
-    writeFileSync(filePath, body);
+    await writeFile(filePath, body);
 
     return publicUrl;
   }
@@ -93,7 +100,7 @@ export class LocalStorage implements IUploadProvider {
       const safeMime = detected.mime;
 
       const { filename, filePath, path } = this.newFilePath(detected.ext);
-      writeFileSync(filePath, file.buffer);
+      await writeFile(filePath, file.buffer);
 
       return {
         filename,

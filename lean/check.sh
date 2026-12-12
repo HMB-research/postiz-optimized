@@ -1,5 +1,5 @@
 #!/bin/sh
-# Read-only readiness checks for the four-service stack.
+# Read-only readiness checks for the active Compose project.
 set -eu
 cd "$(dirname "$0")"
 
@@ -21,6 +21,21 @@ async function check(port, path) {
   await frontend.body.cancel();
   const api = await check(5000, '/api/auth/can-register');
   assert.equal(typeof (await api.json()).register, 'boolean');
+  if (process.env.POSTIZ_SCHEDULER === 'postgres') {
+    const { Client } = require('pg');
+    const db = new Client({connectionString: process.env.DATABASE_URL});
+    await db.connect();
+    try {
+      const result = await db.query(
+        "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=17310 AND objid=112 AND granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())"
+      );
+      assert.ok(result.rowCount, 'Dispatcher lock missing');
+      console.log('Frontend, API and PostgreSQL dispatcher are ready.');
+    } finally {
+      await db.end();
+    }
+    return;
+  }
   const worker = await check(3002, '/health/status');
   assert.equal((await worker.json()).status, 'ok');
   console.log('Frontend, API and orchestrator are ready.');
@@ -30,6 +45,9 @@ async function check(port, path) {
 });
 JS
 
+if ! docker compose config --services | grep -qx temporal; then
+  exit 0
+fi
 attributes=$(docker compose exec -T temporal temporal operator search-attribute list \
   --namespace default --address temporal:7233)
 for field in postId organizationId; do

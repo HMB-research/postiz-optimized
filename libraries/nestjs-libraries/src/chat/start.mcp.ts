@@ -1,4 +1,5 @@
-import { INestApplication } from '@nestjs/common';
+import type { ModuleRef } from '@nestjs/core';
+import type { Router } from 'express';
 import { Request, Response } from 'express';
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { LoadToolsService } from '@gitroom/nestjs-libraries/chat/load.tools.service';
@@ -56,7 +57,7 @@ type WidgetMeta = NonNullable<AppResource['meta']> & {
   preferredDisplayMode?: 'fullscreen';
 };
 
-export const startMcp = async (app: INestApplication) => {
+export const startMcp = async (app: ModuleRef, router: Router) => {
   const mastraService = app.get(MastraService, { strict: false });
   const organizationService = app.get(OrganizationService, { strict: false });
   const oauthService = app.get(OAuthService, { strict: false });
@@ -364,7 +365,7 @@ export const startMcp = async (app: INestApplication) => {
   };
 
   if (process.env.OPENAI_APP_CHALLANGE) {
-    app.use('/.well-known/openai-apps-challenge', (req: Request, res: Response) => {
+    router.use('/.well-known/openai-apps-challenge', (req: Request, res: Response) => {
       res.setHeader('Content-Type', 'text/plain');
       res.send(process.env.OPENAI_APP_CHALLANGE);
     });
@@ -374,7 +375,7 @@ export const startMcp = async (app: INestApplication) => {
   // segment and the value of the plain-text file
   const museChallenge = process.env.MUSE_CHALLENGE?.trim();
   if (museChallenge) {
-    app.use('/.well-known/muse-challenge', (req: Request, res: Response, next: () => void) => {
+    router.use('/.well-known/muse-challenge', (req: Request, res: Response, next: () => void) => {
       if (req.path !== `/${museChallenge}`) {
         next();
         return;
@@ -385,7 +386,7 @@ export const startMcp = async (app: INestApplication) => {
     });
   }
 
-  app.use('/.well-known/oauth-protected-resource', async (req: Request, res: Response, next: () => void) => {
+  router.use('/.well-known/oauth-protected-resource', async (req: Request, res: Response, next: () => void) => {
     // Only the paths in oauthResources are OAuth-protected.
     // Answering discovery on any other path (including the root, which clients
     // fall back to) makes them demand OAuth for /mcp/:id too
@@ -399,7 +400,7 @@ export const startMcp = async (app: INestApplication) => {
     await resource.middleware(req, res, url);
   });
 
-  app.use('/.well-known/oauth-authorization-server', async (req: Request, res: Response, next: () => void) => {
+  router.use('/.well-known/oauth-authorization-server', async (req: Request, res: Response, next: () => void) => {
     const server = authorizationServers[req.path];
     if (!server) {
       next();
@@ -419,7 +420,7 @@ export const startMcp = async (app: INestApplication) => {
     res.json(authorizationServerMetadata(server));
   });
 
-  app.use('/.well-known/openid-configuration', async (req: Request, res: Response, next: () => void) => {
+  router.use('/.well-known/openid-configuration', async (req: Request, res: Response, next: () => void) => {
     const server = authorizationServers[req.path];
     // the root issuer is HubSpot's, which never gets email claims
     if (!server || !enableOidcEmailClaims || req.path === '/') {
@@ -444,7 +445,7 @@ export const startMcp = async (app: INestApplication) => {
     });
   });
 
-  app.use(Object.keys(oauthResources), async (req: Request, res: Response, next: () => void) => {
+  router.use(Object.keys(oauthResources), async (req: Request, res: Response, next: () => void) => {
     // Skip if this is the /mcp/:id route
     if (req.path !== '/' && req.path !== '') {
       next();
@@ -483,7 +484,7 @@ export const startMcp = async (app: INestApplication) => {
     });
   });
 
-  app.use('/mcp', async (req: Request, res: Response, next: () => void) => {
+  router.use('/mcp', async (req: Request, res: Response, next: () => void) => {
     // Skip if this is the /mcp/:id route
     if (req.path !== '/' && req.path !== '') {
       next();
@@ -533,7 +534,7 @@ export const startMcp = async (app: INestApplication) => {
     });
   });
 
-  app.use('/mcp/:id', async (req: Request, res: Response) => {
+  router.use('/mcp/:id', async (req: Request, res: Response) => {
     // @ts-ignore
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', '*');
@@ -577,7 +578,7 @@ export const startMcp = async (app: INestApplication) => {
     );
   });
 
-  app.use(['/sse/:id', '/message/:id'], async (req: Request, res: Response) => {
+  router.use(['/sse/:id', '/message/:id'], async (req: Request, res: Response) => {
     // @ts-ignore
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', '*');

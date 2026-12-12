@@ -1,3 +1,4 @@
+import { OptionalServices } from '@gitroom/backend/optional.services';
 import {
   Body,
   Controller,
@@ -27,7 +28,6 @@ import { TokenExchangeDto } from '@gitroom/nestjs-libraries/dtos/oauth/token-exc
 import { RegisterClientDto } from '@gitroom/nestjs-libraries/dtos/oauth/register-client.dto';
 import { HubspotInstallQueryDto } from '@gitroom/nestjs-libraries/dtos/oauth/hubspot-install.dto';
 import { extractBasicCredentials } from '@gitroom/nestjs-libraries/chat/oauth-types';
-import { McpRelayService } from '@gitroom/nestjs-libraries/chat/mcp.relay.service';
 import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 
 @ApiTags('OAuth')
@@ -35,7 +35,7 @@ import { ThrottlerRealIpGuard } from '@gitroom/nestjs-libraries/throttler/thrott
 export class OAuthController {
   constructor(
     private _oauthService: OAuthService,
-    private _mcpRelayService: McpRelayService
+    private optional: OptionalServices
   ) {}
 
   // Dynamic Client Registration (RFC 7591), used by MCP clients like Claude
@@ -99,7 +99,7 @@ export class OAuthController {
       email,
     });
 
-    const instance = await this._mcpRelayService.connect(
+    const instance = await (await this.optional.relay()).connect(
       body.instance_url,
       body.api_key
     );

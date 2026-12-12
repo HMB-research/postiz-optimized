@@ -1,3 +1,4 @@
+import { OptionalServices } from '@gitroom/backend/optional.services';
 import {
   Logger,
   Controller,
@@ -8,18 +9,11 @@ import {
   Query,
   Param,
 } from '@nestjs/common';
-import {
-  CopilotRuntime,
-  OpenAIAdapter,
-  copilotRuntimeNodeHttpEndpoint,
-} from '@copilotkit/runtime';
+
 import { GetOrgFromRequest } from '@gitroom/nestjs-libraries/user/org.from.request';
 import { Organization } from '@prisma/client';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
-import { MastraAgent } from '@ag-ui/mastra';
-import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
 import { Request, Response } from 'express';
-import { RequestContext } from '@mastra/core/di';
 import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permissions.ability';
 import { AuthorizationActions, Sections } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
 
@@ -43,10 +37,10 @@ const copilotCors = () => ({
 export class CopilotController {
   constructor(
     private _subscriptionService: SubscriptionService,
-    private _mastraService: MastraService
+    private optional: OptionalServices
   ) {}
   @Post('/chat')
-  chatAgent(@Req() req: Request, @Res() res: Response) {
+  async chatAgent(@Req() req: Request, @Res() res: Response) {
     if (
       process.env.OPENAI_API_KEY === undefined ||
       process.env.OPENAI_API_KEY === ''
@@ -55,6 +49,8 @@ export class CopilotController {
       return;
     }
 
+    const { CopilotRuntime, OpenAIAdapter, copilotRuntimeNodeHttpEndpoint } =
+      await import('@copilotkit/runtime');
     const copilotRuntimeHandler = copilotRuntimeNodeHttpEndpoint({
       endpoint: '/copilot/chat',
       cors: copilotCors(),
@@ -81,7 +77,11 @@ export class CopilotController {
       Logger.warn('OpenAI API key not set, chat functionality will not work');
       return;
     }
-    const mastra = await this._mastraService.mastra();
+    const mastra = await this.optional.mastra();
+    const { CopilotRuntime, OpenAIAdapter, copilotRuntimeNodeHttpEndpoint } =
+      await import('@copilotkit/runtime');
+    const { MastraAgent } = await import('@ag-ui/mastra');
+    const { RequestContext } = await import('@mastra/core/di');
     const requestContext = new RequestContext<ChannelsContext>();
     requestContext.set(
       'integrations',
@@ -131,7 +131,7 @@ export class CopilotController {
     @GetOrgFromRequest() organization: Organization,
     @Param('thread') threadId: string
   ): Promise<any> {
-    const mastra = await this._mastraService.mastra();
+    const mastra = await this.optional.mastra();
     const memory = await mastra.getAgent('postiz').getMemory();
     try {
       return await memory.recall({
@@ -147,7 +147,7 @@ export class CopilotController {
   @Get('/list')
   @CheckPolicies([AuthorizationActions.Create, Sections.AI])
   async getList(@GetOrgFromRequest() organization: Organization) {
-    const mastra = await this._mastraService.mastra();
+    const mastra = await this.optional.mastra();
     const memory = await mastra.getAgent('postiz').getMemory();
     const list = await memory.listThreads({
       filter: { resourceId: organization.id },

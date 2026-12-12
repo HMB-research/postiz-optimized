@@ -1,82 +1,321 @@
 import 'reflect-metadata';
 
 import { Injectable } from '@nestjs/common';
-import { XProvider } from '@gitroom/nestjs-libraries/integrations/social/x.provider';
 import { SocialProvider } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
-import { LinkedinProvider } from '@gitroom/nestjs-libraries/integrations/social/linkedin.provider';
-import { RedditProvider } from '@gitroom/nestjs-libraries/integrations/social/reddit.provider';
-import { DevToProvider } from '@gitroom/nestjs-libraries/integrations/social/dev.to.provider';
-import { HashnodeProvider } from '@gitroom/nestjs-libraries/integrations/social/hashnode.provider';
-import { MediumProvider } from '@gitroom/nestjs-libraries/integrations/social/medium.provider';
-import { FacebookProvider } from '@gitroom/nestjs-libraries/integrations/social/facebook.provider';
-import { InstagramProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.provider';
-import { YoutubeProvider } from '@gitroom/nestjs-libraries/integrations/social/youtube.provider';
-import { TiktokProvider } from '@gitroom/nestjs-libraries/integrations/social/tiktok.provider';
-import { TiktokBusinessProvider } from '@gitroom/nestjs-libraries/integrations/social/tiktok.business.provider';
-import { PinterestProvider } from '@gitroom/nestjs-libraries/integrations/social/pinterest.provider';
-import { DribbbleProvider } from '@gitroom/nestjs-libraries/integrations/social/dribbble.provider';
-import { LinkedinPageProvider } from '@gitroom/nestjs-libraries/integrations/social/linkedin.page.provider';
-import { ThreadsProvider } from '@gitroom/nestjs-libraries/integrations/social/threads.provider';
-import { DiscordProvider } from '@gitroom/nestjs-libraries/integrations/social/discord.provider';
-import { SlackProvider } from '@gitroom/nestjs-libraries/integrations/social/slack.provider';
-import { MastodonProvider } from '@gitroom/nestjs-libraries/integrations/social/mastodon.provider';
-import { BlueskyProvider } from '@gitroom/nestjs-libraries/integrations/social/bluesky.provider';
-import { LemmyProvider } from '@gitroom/nestjs-libraries/integrations/social/lemmy.provider';
-import { InstagramStandaloneProvider } from '@gitroom/nestjs-libraries/integrations/social/instagram.standalone.provider';
-import { FarcasterProvider } from '@gitroom/nestjs-libraries/integrations/social/farcaster.provider';
-import { TelegramProvider } from '@gitroom/nestjs-libraries/integrations/social/telegram.provider';
-import { NostrProvider } from '@gitroom/nestjs-libraries/integrations/social/nostr.provider';
-import { VkProvider } from '@gitroom/nestjs-libraries/integrations/social/vk.provider';
-import { WordpressProvider } from '@gitroom/nestjs-libraries/integrations/social/wordpress.provider';
-import { ListmonkProvider } from '@gitroom/nestjs-libraries/integrations/social/listmonk.provider';
-import { GmbProvider } from '@gitroom/nestjs-libraries/integrations/social/gmb.provider';
-import { KickProvider } from '@gitroom/nestjs-libraries/integrations/social/kick.provider';
-import { TwitchProvider } from '@gitroom/nestjs-libraries/integrations/social/twitch.provider';
 import { SocialAbstract } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { AutomationActionParams } from '@gitroom/nestjs-libraries/integrations/automation.decorator';
-import { MoltbookProvider } from '@gitroom/nestjs-libraries/integrations/social/moltbook.provider';
-import { SkoolProvider } from '@gitroom/nestjs-libraries/integrations/social/skool.provider';
-import { WhopProvider } from '@gitroom/nestjs-libraries/integrations/social/whop.provider';
-import { MeweProvider } from '@gitroom/nestjs-libraries/integrations/social/mewe.provider';
-import { TumblrProvider } from '@gitroom/nestjs-libraries/integrations/social/tumblr.provider';
 
-export const socialIntegrationList: Array<SocialAbstract & SocialProvider> = [
-  new XProvider(),
-  new LinkedinProvider(),
-  new LinkedinPageProvider(),
-  new RedditProvider(),
-  new InstagramProvider(),
-  new InstagramStandaloneProvider(),
-  new FacebookProvider(),
-  new ThreadsProvider(),
-  new YoutubeProvider(),
-  new GmbProvider(),
-  new TiktokProvider(),
-  new TiktokBusinessProvider(),
-  new PinterestProvider(),
-  new DribbbleProvider(),
-  new DiscordProvider(),
-  new SlackProvider(),
-  new KickProvider(),
-  new TwitchProvider(),
-  new MastodonProvider(),
-  new BlueskyProvider(),
-  new LemmyProvider(),
-  new FarcasterProvider(),
-  new TelegramProvider(),
-  new NostrProvider(),
-  new VkProvider(),
-  new MediumProvider(),
-  new DevToProvider(),
-  new HashnodeProvider(),
-  new WordpressProvider(),
-  new ListmonkProvider(),
-  new MoltbookProvider(),
-  new WhopProvider(),
-  new SkoolProvider(),
-  new MeweProvider(),
-  new TumblrProvider(),
-  // new MastodonCustomProvider(),
+type Provider = SocialAbstract & SocialProvider;
+
+// Queue registration and ID lookups must not initialize every provider SDK.
+// Resolve each concrete class once, including its decorators and prototype.
+function lazyProvider(
+  identifier: string,
+  maxConcurrentJob: number,
+  factory: () => Provider
+): Provider {
+  let instance: Provider;
+  const load = () => (instance ??= factory());
+  return new Proxy({ identifier, maxConcurrentJob } as Provider, {
+    get(target, key) {
+      if (key === 'identifier' || key === 'maxConcurrentJob')
+        return target[key];
+      const provider = load();
+      const value = Reflect.get(provider, key);
+      return typeof value === 'function' && key !== 'constructor'
+        ? value.bind(provider)
+        : value;
+    },
+    has(target, key) {
+      return key in target || key in load();
+    },
+    set(_target, key, value) {
+      return Reflect.set(load(), key, value);
+    },
+  });
+}
+
+export const socialIntegrationList: Provider[] = [
+  lazyProvider(
+    'x',
+    10,
+    () =>
+      new (
+        require('./social/x.provider') as typeof import('./social/x.provider')
+      ).XProvider()
+  ),
+  lazyProvider(
+    'linkedin',
+    8,
+    () =>
+      new (
+        require('./social/linkedin.provider') as typeof import('./social/linkedin.provider')
+      ).LinkedinProvider()
+  ),
+  lazyProvider(
+    'linkedin-page',
+    2,
+    () =>
+      new (
+        require('./social/linkedin.page.provider') as typeof import('./social/linkedin.page.provider')
+      ).LinkedinPageProvider()
+  ),
+  lazyProvider(
+    'reddit',
+    1,
+    () =>
+      new (
+        require('./social/reddit.provider') as typeof import('./social/reddit.provider')
+      ).RedditProvider()
+  ),
+  lazyProvider(
+    'instagram',
+    400,
+    () =>
+      new (
+        require('./social/instagram.provider') as typeof import('./social/instagram.provider')
+      ).InstagramProvider()
+  ),
+  lazyProvider(
+    'instagram-standalone',
+    200,
+    () =>
+      new (
+        require('./social/instagram.standalone.provider') as typeof import('./social/instagram.standalone.provider')
+      ).InstagramStandaloneProvider()
+  ),
+  lazyProvider(
+    'facebook',
+    500,
+    () =>
+      new (
+        require('./social/facebook.provider') as typeof import('./social/facebook.provider')
+      ).FacebookProvider()
+  ),
+  lazyProvider(
+    'threads',
+    20,
+    () =>
+      new (
+        require('./social/threads.provider') as typeof import('./social/threads.provider')
+      ).ThreadsProvider()
+  ),
+  lazyProvider(
+    'youtube',
+    200,
+    () =>
+      new (
+        require('./social/youtube.provider') as typeof import('./social/youtube.provider')
+      ).YoutubeProvider()
+  ),
+  lazyProvider(
+    'gmb',
+    3,
+    () =>
+      new (
+        require('./social/gmb.provider') as typeof import('./social/gmb.provider')
+      ).GmbProvider()
+  ),
+  lazyProvider(
+    'tiktok',
+    10000,
+    () =>
+      new (
+        require('./social/tiktok.provider') as typeof import('./social/tiktok.provider')
+      ).TiktokProvider()
+  ),
+  lazyProvider(
+    'tiktok-business',
+    10000,
+    () =>
+      new (
+        require('./social/tiktok.business.provider') as typeof import('./social/tiktok.business.provider')
+      ).TiktokBusinessProvider()
+  ),
+  lazyProvider(
+    'pinterest',
+    10,
+    () =>
+      new (
+        require('./social/pinterest.provider') as typeof import('./social/pinterest.provider')
+      ).PinterestProvider()
+  ),
+  lazyProvider(
+    'dribbble',
+    3,
+    () =>
+      new (
+        require('./social/dribbble.provider') as typeof import('./social/dribbble.provider')
+      ).DribbbleProvider()
+  ),
+  lazyProvider(
+    'discord',
+    5,
+    () =>
+      new (
+        require('./social/discord.provider') as typeof import('./social/discord.provider')
+      ).DiscordProvider()
+  ),
+  lazyProvider(
+    'slack',
+    10,
+    () =>
+      new (
+        require('./social/slack.provider') as typeof import('./social/slack.provider')
+      ).SlackProvider()
+  ),
+  lazyProvider(
+    'kick',
+    3,
+    () =>
+      new (
+        require('./social/kick.provider') as typeof import('./social/kick.provider')
+      ).KickProvider()
+  ),
+  lazyProvider(
+    'twitch',
+    5,
+    () =>
+      new (
+        require('./social/twitch.provider') as typeof import('./social/twitch.provider')
+      ).TwitchProvider()
+  ),
+  lazyProvider(
+    'mastodon',
+    10,
+    () =>
+      new (
+        require('./social/mastodon.provider') as typeof import('./social/mastodon.provider')
+      ).MastodonProvider()
+  ),
+  lazyProvider(
+    'bluesky',
+    6,
+    () =>
+      new (
+        require('./social/bluesky.provider') as typeof import('./social/bluesky.provider')
+      ).BlueskyProvider()
+  ),
+  lazyProvider(
+    'lemmy',
+    3,
+    () =>
+      new (
+        require('./social/lemmy.provider') as typeof import('./social/lemmy.provider')
+      ).LemmyProvider()
+  ),
+  lazyProvider(
+    'wrapcast',
+    3,
+    () =>
+      new (
+        require('./social/farcaster.provider') as typeof import('./social/farcaster.provider')
+      ).FarcasterProvider()
+  ),
+  lazyProvider(
+    'telegram',
+    3,
+    () =>
+      new (
+        require('./social/telegram.provider') as typeof import('./social/telegram.provider')
+      ).TelegramProvider()
+  ),
+  lazyProvider(
+    'nostr',
+    5,
+    () =>
+      new (
+        require('./social/nostr.provider') as typeof import('./social/nostr.provider')
+      ).NostrProvider()
+  ),
+  lazyProvider(
+    'vk',
+    5,
+    () =>
+      new (
+        require('./social/vk.provider') as typeof import('./social/vk.provider')
+      ).VkProvider()
+  ),
+  lazyProvider(
+    'medium',
+    3,
+    () =>
+      new (
+        require('./social/medium.provider') as typeof import('./social/medium.provider')
+      ).MediumProvider()
+  ),
+  lazyProvider(
+    'devto',
+    3,
+    () =>
+      new (
+        require('./social/dev.to.provider') as typeof import('./social/dev.to.provider')
+      ).DevToProvider()
+  ),
+  lazyProvider(
+    'hashnode',
+    3,
+    () =>
+      new (
+        require('./social/hashnode.provider') as typeof import('./social/hashnode.provider')
+      ).HashnodeProvider()
+  ),
+  lazyProvider(
+    'wordpress',
+    8,
+    () =>
+      new (
+        require('./social/wordpress.provider') as typeof import('./social/wordpress.provider')
+      ).WordpressProvider()
+  ),
+  lazyProvider(
+    'listmonk',
+    100,
+    () =>
+      new (
+        require('./social/listmonk.provider') as typeof import('./social/listmonk.provider')
+      ).ListmonkProvider()
+  ),
+  lazyProvider(
+    'moltbook',
+    100,
+    () =>
+      new (
+        require('./social/moltbook.provider') as typeof import('./social/moltbook.provider')
+      ).MoltbookProvider()
+  ),
+  lazyProvider(
+    'whop',
+    3,
+    () =>
+      new (
+        require('./social/whop.provider') as typeof import('./social/whop.provider')
+      ).WhopProvider()
+  ),
+  lazyProvider(
+    'skool',
+    1,
+    () =>
+      new (
+        require('./social/skool.provider') as typeof import('./social/skool.provider')
+      ).SkoolProvider()
+  ),
+  lazyProvider(
+    'mewe',
+    1,
+    () =>
+      new (
+        require('./social/mewe.provider') as typeof import('./social/mewe.provider')
+      ).MeweProvider()
+  ),
+  lazyProvider(
+    'tumblr',
+    3,
+    () =>
+      new (
+        require('./social/tumblr.provider') as typeof import('./social/tumblr.provider')
+      ).TumblrProvider()
+  ),
 ];
 
 @Injectable()

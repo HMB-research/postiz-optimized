@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
 import { TemporalModule } from 'nestjs-temporal-core';
 import { socialIntegrationList } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import { emailQueues } from '@gitroom/nestjs-libraries/temporal/email.queues';
@@ -23,6 +25,11 @@ export const getTemporalModule = (
     1,
     Number(process.env.WORKER_CONCURRENCY_DIVIDER) || 1
   );
+
+  const bundle = path && resolve(dirname(path), '..', 'workflows.bundle.js');
+  const workflows = bundle && existsSync(bundle)
+    ? { workflowBundle: { codePath: bundle } }
+    : { workflowsPath: path! };
 
   return TemporalModule.register({
     isGlobal: true,
@@ -66,7 +73,7 @@ export const getTemporalModule = (
                 // workflow thread + V8 isolate, sticky cache) on them.
                 return {
                   taskQueue,
-                  ...(taskQueue === 'main' ? { workflowsPath: path! } : {}),
+                  ...(taskQueue === 'main' ? workflows : {}),
                   activityClasses: activityClasses!,
                   autoStart: true,
                   workerOptions: {
