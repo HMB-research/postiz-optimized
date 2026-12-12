@@ -2,11 +2,7 @@ import {
   AuthProvider,
   AuthProviderAbstract,
 } from '@gitroom/backend/services/auth/providers.interface';
-import { NeynarAPIClient } from '@neynar/nodejs-sdk';
-
-const client = new NeynarAPIClient({
-  apiKey: process.env.NEYNAR_SECRET_KEY || '00000000-000-0000-000-000000000000',
-});
+import { getNeynarClient } from '@gitroom/nestjs-libraries/integrations/social/neynar.client';
 
 @AuthProvider({ provider: 'FARCASTER' })
 export class FarcasterProvider extends AuthProviderAbstract {
@@ -18,7 +14,7 @@ export class FarcasterProvider extends AuthProviderAbstract {
 
   async getToken(code: string, _redirectUri?: string) {
     const data = JSON.parse(Buffer.from(code, 'base64').toString());
-    const status = await client.lookupSigner({ signerUuid: data.signer_uuid });
+    const status = await getNeynarClient().lookupSigner({ signerUuid: data.signer_uuid });
     if (status.status === 'approved') {
       return data.signer_uuid;
     }
@@ -27,7 +23,7 @@ export class FarcasterProvider extends AuthProviderAbstract {
   }
 
   async getUser(providerToken: string) {
-    const status = await client.lookupSigner({ signerUuid: providerToken });
+    const status = await getNeynarClient().lookupSigner({ signerUuid: providerToken });
     if (status.status !== 'approved') {
       return {
         id: '',

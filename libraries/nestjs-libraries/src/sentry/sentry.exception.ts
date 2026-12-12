@@ -1,7 +1,11 @@
-import { APP_FILTER } from "@nestjs/core";
-import { SentryGlobalFilter } from "@sentry/nestjs/setup";
+import { APP_FILTER } from '@nestjs/core';
+import { Sentry } from './initialize.sentry';
 
-export const FILTER = {
-  provide: APP_FILTER,
-  useClass: SentryGlobalFilter,
-};
+const setup: typeof import('@sentry/nestjs/setup') | undefined = Sentry
+  ? require('@sentry/nestjs/setup')
+  : undefined;
+
+export const sentryModules = setup ? [setup.SentryModule.forRoot()] : [];
+export const sentryFilters = setup
+  ? [{ provide: APP_FILTER, useClass: setup.SentryGlobalFilter }]
+  : [];

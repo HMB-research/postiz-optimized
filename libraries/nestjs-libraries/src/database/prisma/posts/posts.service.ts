@@ -40,7 +40,7 @@ import { Readable } from 'stream';
 import { resolve, sep } from 'path';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 dayjs.extend(utc);
-import * as Sentry from '@sentry/nestjs';
+import { Sentry } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
 import { WorkflowService } from '@gitroom/nestjs-libraries/temporal/bindings';
 import { TypedSearchAttributes } from '@temporalio/common';
 import {
@@ -1320,7 +1320,7 @@ export class PostsService {
         ).catch((err) => {});
       }
 
-      Sentry.metrics.count('post_created', 1);
+      Sentry?.metrics.count('post_created', 1);
       postList.push({
         postId: posts[0].id,
         integration: post.integration.id,

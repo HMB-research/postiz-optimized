@@ -1,6 +1,7 @@
-import * as Sentry from '@sentry/nestjs';
-import { nodeProfilingIntegration } from '@sentry/profiling-node';
 import { capitalize } from 'lodash';
+
+export const Sentry: typeof import('@sentry/nestjs') | undefined =
+  process.env.NEXT_PUBLIC_SENTRY_DSN ? require('@sentry/nestjs') : undefined;
 
 export const setSentryUserContext = (params: {
   userId?: string;
@@ -8,6 +9,7 @@ export const setSentryUserContext = (params: {
   orgId?: string;
   paymentId?: string | null;
 }) => {
+  if (!Sentry) return;
   try {
     Sentry.setUser(
       params.userId
@@ -174,11 +176,12 @@ export const sentryScrubHooks = {
 };
 
 export const initializeSentry = (appName: string, allowLogs = false) => {
-  if (!process.env.NEXT_PUBLIC_SENTRY_DSN) {
+  if (!Sentry) {
     return null;
   }
 
   try {
+    const { nodeProfilingIntegration } = require('@sentry/profiling-node') as typeof import('@sentry/profiling-node');
     Sentry.init({
       initialScope: {
         tags: {

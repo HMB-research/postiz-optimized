@@ -44,12 +44,45 @@ async function probe() {
   return value;
 }
 const interrupted = randomUUID();
+const delayed = randomUUID();
 const recovered = [];
+
+async function schedule(postId, due) {
+  await cache.db.query(
+    `INSERT INTO "Post" (id, "organizationId", state, "publishDate")
+     VALUES ($1,'org','QUEUE',$2)
+     ON CONFLICT (id) DO UPDATE SET "publishDate"=excluded."publishDate"`,
+    [postId, new Date(due).toISOString()]
+  );
+}
+
+async function checkWaiting(id, due) {
+  const {
+    rows: [job],
+  } = await cache.db.query(
+    `SELECT status, delay_until_epoch_ms,
+      (SELECT count(*) FROM dbos.operation_outputs WHERE workflow_uuid=r.run) AS steps
+      FROM postiz_lite.runs r JOIN dbos.workflow_status ON workflow_uuid=r.run
+      WHERE r.id=$1`,
+    [id]
+  );
+  assert.equal(job.status, 'DELAYED');
+  assert.equal(Number(job.delay_until_epoch_ms), due);
+  assert.equal(Number(job.steps), 0);
+  assert.equal((await store.handle(id).describe()).status.name, 'RUNNING');
+}
+const afterRestart = Date.now() + 3600000;
+
 before(async () => {
   const { spawnSync } = require('node:child_process');
+  await cache.db.query(`CREATE TABLE IF NOT EXISTS "Post" (
+    id text PRIMARY KEY, "organizationId" text, state text,
+    "publishDate" timestamp(3), "deletedAt" timestamp(3)
+  )`);
+  await schedule(delayed, afterRestart);
   const child = spawnSync(
     process.execPath,
-    [require.resolve('./lite-crash.cjs'), interrupted],
+    [require.resolve('./lite-crash.cjs'), interrupted, delayed],
     { timeout: 20000, encoding: 'utf8' }
   );
   assert.equal(child.status, 75, child.stderr);
@@ -74,6 +107,11 @@ test(
     assert.deepEqual(recovered, ['ERROR']);
   }
 );
+
+test('a delayed job survives a worker restart without starting', async () => {
+  await checkWaiting(delayed, afterRestart);
+  await store.terminateWorkflow(delayed);
+});
 
 test('atomic cache leases, expiration and ordered upload sessions', async () => {
   const key = randomUUID();
@@ -146,40 +184,39 @@ test(
       workflowId: 'post_' + postId,
       args: [{ postId, organizationId: 'org', taskQueue: 'test' }],
     };
-    const post = {
-      id: postId,
-      organizationId: 'org',
-      state: 'QUEUE',
-      settings: '{}',
-      publishDate: new Date(Date.now() + 3000),
-      integration: {
-        providerIdentifier: 'test',
-        organizationId: 'org',
-        id: 'channel',
-      },
-    };
+    const due = Date.now() + 2400;
+    await schedule(postId, due);
     let reads = 0;
     tasks.set('getPost', async () => {
       reads++;
-      return post;
     });
     const handle = await store.start('postWorkflowV112', options);
-    for (let i = 0; i < 100 && !reads; i++) await wait(100);
-    assert.equal(reads, 1);
+    await checkWaiting(options.workflowId, due);
     const list = [];
     for await (const job of store.list({
       query: 'postId="' + postId + '" AND ExecutionStatus="Running"',
     }))
       list.push(job.workflowId);
     assert.deepEqual(list, [options.workflowId]);
+    await schedule(postId, due + 500);
     const next = await store.start('postWorkflowV112', {
       ...options,
       workflowIdConflictPolicy: 'TERMINATE_EXISTING',
     });
     assert.notEqual(handle.run, next.run);
+    await checkWaiting(options.workflowId, due + 500);
     await next.terminate();
     assert.equal((await next.describe()).status.name, 'TERMINATED');
-    await wait(3200);
+    await wait(4200);
+    assert.equal(reads, 0);
+    const { rows } = await cache.db.query(
+      'SELECT status FROM dbos.workflow_status WHERE workflow_uuid=ANY($1)',
+      [[handle.run, next.run]]
+    );
+    assert.deepEqual(
+      rows.map((r) => r.status),
+      ['CANCELLED', 'CANCELLED']
+    );
   }
 );
 
@@ -199,10 +236,11 @@ test(
         organizationId: 'org',
       },
     };
-    let due;
+    const due = Date.now() + 1800;
+    await schedule(postId, due);
     const calls = [];
     tasks.set('getPost', async () => {
-      due = Date.now() + 1400;
+      calls.push(Date.now());
       return { ...post, publishDate: new Date(due) };
     });
     tasks.set('getPostsList', async () => [post]);
@@ -218,9 +256,12 @@ test(
       workflowId: 'post_' + postId,
       args: [{ postId, organizationId: 'org', taskQueue: 'test' }],
     });
+    await checkWaiting(handle.workflowId, due);
     await handle.result();
     assert.ok(calls[0] >= due);
-    assert.deepEqual(calls.slice(1), ['update']);
+    assert.ok(calls[1] >= due);
+    console.log('Mock publication lag (ms)', calls[1] - due);
+    assert.deepEqual(calls.slice(2), ['update']);
   }
 );
 
@@ -243,5 +284,84 @@ test(
       await wait(100);
     }
     assert.fail('No successor');
+  }
+);
+
+test(
+  'repeat posts bypass the original future date',
+  { timeout: 20000 },
+  async () => {
+    const postId = randomUUID();
+    await schedule(postId, Date.now() + 3600000);
+    let reads = 0;
+    tasks.set('getPost', async () => {
+      reads++;
+      return null;
+    });
+    const handle = await store.start('postWorkflowV112', {
+      workflowId: 'repeat_' + postId,
+      args: [
+        { postId, organizationId: 'org', taskQueue: 'test', postNow: true },
+      ],
+    });
+    await handle.result();
+    assert.equal(reads, 1);
+  }
+);
+
+test(
+  'a removed post is checked again at dispatch and never sent',
+  { timeout: 20000 },
+  async () => {
+    const postId = randomUUID();
+    const due = Date.now() + 1500;
+    await schedule(postId, due);
+    const calls = [];
+    tasks.set('getPost', async (org, id) => {
+      const { rows } = await cache.db.query(
+        'SELECT id FROM "Post" WHERE id=$1 AND "organizationId"=$2 AND "deletedAt" IS NULL',
+        [id, org]
+      );
+      calls.push('lookup');
+      return rows[0];
+    });
+    tasks.set('changeState', async (_, state) => calls.push(state));
+    tasks.set('postSocialPending', async () => calls.push('sent'));
+    const handle = await store.start('postWorkflowV112', {
+      workflowId: 'post_' + postId,
+      args: [{ postId, organizationId: 'org', taskQueue: 'test' }],
+    });
+    await checkWaiting(handle.workflowId, due);
+    await cache.db.query('UPDATE "Post" SET "deletedAt"=now() WHERE id=$1', [
+      postId,
+    ]);
+    await handle.result();
+    assert.deepEqual(calls, ['lookup', 'ERROR']);
+  }
+);
+
+test(
+  'the workflow still waits for a later date returned by the activity',
+  { timeout: 20000 },
+  async () => {
+    const postId = randomUUID();
+    await schedule(postId, Date.now() - 5000);
+    let due;
+    let checked;
+    tasks.set('getPost', async () => {
+      due = Date.now() + 1400;
+      return { id: postId, state: 'QUEUE', publishDate: new Date(due) };
+    });
+    tasks.set('getPostsList', async () => {
+      checked = Date.now();
+      return [];
+    });
+    tasks.set('changeState', async () => {});
+    const handle = await store.start('postWorkflowV112', {
+      workflowId: 'post_' + postId,
+      args: [{ postId, organizationId: 'org', taskQueue: 'test' }],
+    });
+    await handle.result();
+    assert.ok(checked >= due);
   }
 );

@@ -42,7 +42,7 @@ import { ConnectLinkDto } from '@gitroom/nestjs-libraries/dtos/integrations/conn
 import { ClippingService } from '@gitroom/nestjs-libraries/database/prisma/clipping/clipping.service';
 import { NotificationService } from '@gitroom/nestjs-libraries/database/prisma/notifications/notification.service';
 import { GetNotificationsDto } from '@gitroom/nestjs-libraries/dtos/notifications/get.notifications.dto';
-import * as Sentry from '@sentry/nestjs';
+import { Sentry } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
 import {
   socialIntegrationList,
   IntegrationManager,
@@ -86,7 +86,7 @@ export class PublicIntegrationsController {
     @UploadedFile('file') file: Express.Multer.File,
     @Body('adjust') adjust: string = 'false'
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     if (!file) {
       throw new HttpException({ msg: 'No file provided' }, 400);
     }
@@ -107,7 +107,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: UploadDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     try {
       return await this._mediaService.uploadFromUrl(
         org.id,
@@ -128,7 +128,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id?: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return { date: await this._postsService.findFreeDateTime(org.id, id) };
   }
 
@@ -137,7 +137,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Query() query: GetPostsDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const posts = await this._postsService.getPosts(org.id, query);
     return {
       posts,
@@ -151,7 +151,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Body() rawBody: any
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const body = await this._postsService.mapTypeToPost(
       {
         ...rawBody,
@@ -238,7 +238,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const getPostById = await this._postsService.getPost(org.id, id);
     return this._postsService.deletePost(org.id, getPostById.group);
   }
@@ -248,13 +248,13 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('group') group: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._postsService.deletePost(org.id, group);
   }
 
   @Get('/is-connected')
   async getActiveIntegrations(@GetOrgFromRequest() org: Organization) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return { connected: true };
   }
 
@@ -263,7 +263,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Query() query: GetMediaDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const { pages, results } = await this._mediaService.getMedia(
       org.id,
       query.page,
@@ -287,7 +287,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._mediaService.getMediaUploadStatus(org.id, id);
   }
 
@@ -298,7 +298,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @GetOAuthUserIdFromRequest() userId?: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const user = userId ? await this._usersService.getPersonal(userId) : null;
 
     return {
@@ -311,7 +311,7 @@ export class PublicIntegrationsController {
 
   @Get('/groups')
   async listGroups(@GetOrgFromRequest() org: Organization) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return (await this._integrationService.customers(org.id)).map(
       (customer) => ({
         id: customer.id,
@@ -325,7 +325,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Query('group') group?: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return (await this._integrationService.getIntegrationsList(org.id))
       .filter((integration) => !group || integration.customer?.id === group)
       .map((integration) => ({
@@ -351,7 +351,7 @@ export class PublicIntegrationsController {
     @Query('refresh') refresh: string,
     @GetOrgFromRequest() org: Organization
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     if (
       !this._integrationManager
         .getAllowedSocialsIntegrations()
@@ -423,7 +423,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: ConnectLinkDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     try {
       return await this._integrationService.createConnectLink(
         org.id,
@@ -446,7 +446,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Query('name') name: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const term = name?.trim();
 
     if (!term) {
@@ -462,7 +462,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const timeline = await this._postsService.getPostTimeline(id, org.id);
 
     if (!timeline) {
@@ -475,7 +475,7 @@ export class PublicIntegrationsController {
   @Get('/debug/account')
   @UseGuards(SuperAdminGuard)
   async getAccountOverview(@GetOrgFromRequest() org: Organization) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const account = await this._organizationService.getAccountOverview(org.id);
 
     if (!account) {
@@ -491,7 +491,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @GetIncludeDeletedFromRequest() includeDeleted: boolean
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._integrationService.getChannelHealth(org.id, includeDeleted);
   }
 
@@ -502,7 +502,7 @@ export class PublicIntegrationsController {
     @GetIncludeDeletedFromRequest() includeDeleted: boolean,
     @Query() query: GetOrgActivityDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
 
     const from = query.from ? dayjs(query.from) : dayjs().subtract(30, 'day');
     const to = query.to ? dayjs(query.to) : dayjs();
@@ -521,7 +521,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: ResetCreditsDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const reset = await this._subscriptionService.resetCredits(
       org.id,
       body.type
@@ -539,7 +539,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Query() query: GetNotificationsDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._notificationService.getNotificationsPaginated(
       org.id,
       query.page ?? 0
@@ -551,13 +551,13 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: VideoDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._mediaService.generateVideo(org, body);
   }
 
   @Post('/video/function')
   videoFunction(@Body() body: VideoFunctionDto) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._mediaService.videoFunction(
       body.identifier,
       body.functionName,
@@ -570,7 +570,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: ClippingDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._clippingService.startClipping(org, body);
   }
 
@@ -579,13 +579,13 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Query('page') page: number
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._clippingService.getClippings(org.id, page);
   }
 
   @Get('/clipping/:id')
   getClipping(@GetOrgFromRequest() org: Organization, @Param('id') id: string) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._clippingService.getClipping(org.id, id);
   }
 
@@ -594,7 +594,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const isTherePosts = await this._integrationService.getPostsForChannel(
       org.id,
       id
@@ -613,7 +613,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const loadIntegration = await this._integrationService.getIntegrationById(
       org.id,
       id
@@ -660,7 +660,7 @@ export class PublicIntegrationsController {
     @GetOrgFromRequest() org: Organization,
     @Param('id') id: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._postsService.getMissingContent(org.id, id);
   }
 
@@ -670,7 +670,7 @@ export class PublicIntegrationsController {
     @Param('id') id: string,
     @Body() body: UpdatePostSettingsDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._postsService.updatePostSettings(
       org.id,
       id,
@@ -685,7 +685,7 @@ export class PublicIntegrationsController {
     @Param('id') id: string,
     @Body() body: UpdatePostAttachmentsDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._postsService.updatePostAttachments(
       org.id,
       id,
@@ -700,7 +700,7 @@ export class PublicIntegrationsController {
     @Param('id') id: string,
     @Body() body: ChangePostStatusDto
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._postsService.changePostStatus(org.id, id, body.status);
   }
 
@@ -710,7 +710,7 @@ export class PublicIntegrationsController {
     @Param('id') id: string,
     @Body('releaseId') releaseId: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     // the batch only links the posts in the dashboard
     const { batchId, ...post } = await this._postsService.updateReleaseId(
       org.id,
@@ -726,7 +726,7 @@ export class PublicIntegrationsController {
     @Param('integration') integration: string,
     @Query('date') date: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._integrationService.checkAnalytics(org, integration, date);
   }
 
@@ -736,7 +736,7 @@ export class PublicIntegrationsController {
     @Param('postId') postId: string,
     @Query('date') date: string
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     return this._postsService.checkPostAnalytics(org.id, postId, +date);
   }
 
@@ -746,7 +746,7 @@ export class PublicIntegrationsController {
     @Param('id') id: string,
     @Body() body: { methodName: string; data: Record<string, string> }
   ) {
-    Sentry.metrics.count('public_api-request', 1);
+    Sentry?.metrics.count('public_api-request', 1);
     const getIntegration = await this._integrationService.getIntegrationById(
       org.id,
       id

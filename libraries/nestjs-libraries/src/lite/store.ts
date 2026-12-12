@@ -159,10 +159,32 @@ export class LiteStore {
           'DELETE FROM postiz_lite.signals WHERE id=$1 AND ($2::bigint IS NULL OR seq<=$2)',
           [id, source?.consumed ?? null]
         );
+        // Keep future posts in PostgreSQL until due. The workflow rechecks
+        // the post at dispatch and still handles any remaining wait on replay.
+        let delayUntil: string | null = null;
+        const post = args[0];
+        if (kind === 'postWorkflowV112' && !post?.postNow) {
+          const { rows } = await client.query(
+            `SELECT (extract(epoch FROM "publishDate") * 1000)::bigint AS due
+             FROM "Post" WHERE id=$1 AND "organizationId"=$2
+             AND state='QUEUE' AND "deletedAt" IS NULL
+             AND "publishDate" > (now() AT TIME ZONE 'UTC')`,
+            [post.postId, post.organizationId]
+          );
+          delayUntil = rows[0]?.due ?? null;
+        }
         await client.query(
           `SELECT dbos.enqueue_workflow($1,$2,ARRAY[to_json($3::text)],
-          workflow_id=>$4,app_version=>$5,application_name=>$2)`,
-          [kind, queue, this.cipher.encode(run, -1, { id, args }), run, version]
+          workflow_id=>$4,app_version=>$5,application_name=>$2,
+          delay_until_epoch_ms=>$6::bigint)`,
+          [
+            kind,
+            queue,
+            this.cipher.encode(run, -1, { id, args }),
+            run,
+            version,
+            delayUntil,
+          ]
         );
       }
       if (signal && signal !== 'poke') {

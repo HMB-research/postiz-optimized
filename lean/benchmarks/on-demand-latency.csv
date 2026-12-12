@@ -1,0 +1,9 @@
+build,pass,path,status,seconds
+Lite,1,/auth,200,0.674743
+Lite,1,/api/auth/can-register,200,0.010888
+Lite,2,/auth,200,0.016202
+Lite,2,/api/auth/can-register,200,0.002895
+On-demand,1,/auth,200,0.832958
+On-demand,1,/api/auth/can-register,200,0.007663
+On-demand,2,/auth,200,0.030215
+On-demand,2,/api/auth/can-register,200,0.002352
