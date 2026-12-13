@@ -9,26 +9,30 @@ export class OptionalServices {
   private agentModule?: Promise<ModuleRef>;
   private router?: Promise<Router>;
 
-  constructor(private readonly loader: LazyModuleLoader) {}
+  constructor(
+    private readonly loader: LazyModuleLoader,
+    private readonly root: ModuleRef
+  ) {}
 
   private chat() {
-    return (this.chatModule ??= this.loader.load(
-      async () =>
-        (
-          await import(
-            '../../../libraries/nestjs-libraries/src/chat/chat.module'
-          )
-        ).ChatModule
-    ));
+    return (this.chatModule ??= this.loader
+      .load(
+        async () =>
+          (
+            await import('../../../libraries/nestjs-libraries/src/chat/chat.module')
+          ).ChatModule
+      )
+      .catch((error) => {
+        this.chatModule = undefined;
+        throw error;
+      }));
   }
 
   private agents() {
     return (this.agentModule ??= this.loader.load(
       async () =>
         (
-          await import(
-            '../../../libraries/nestjs-libraries/src/agent/agent.module'
-          )
+          await import('../../../libraries/nestjs-libraries/src/agent/agent.module')
         ).AgentModule
     ));
   }
@@ -36,9 +40,7 @@ export class OptionalServices {
   async graph() {
     return (await this.agents()).get(
       (
-        await import(
-          '../../../libraries/nestjs-libraries/src/agent/agent.graph.service'
-        )
+        await import('../../../libraries/nestjs-libraries/src/agent/agent.graph.service')
       ).AgentGraphService
     );
   }
@@ -46,9 +48,7 @@ export class OptionalServices {
   async insert() {
     return (await this.agents()).get(
       (
-        await import(
-          '../../../libraries/nestjs-libraries/src/agent/agent.graph.insert.service'
-        )
+        await import('../../../libraries/nestjs-libraries/src/agent/agent.graph.insert.service')
       ).AgentGraphInsertService
     );
   }
@@ -56,9 +56,7 @@ export class OptionalServices {
   async mastra() {
     const service = (await this.chat()).get(
       (
-        await import(
-          '../../../libraries/nestjs-libraries/src/chat/mastra.service'
-        )
+        await import('../../../libraries/nestjs-libraries/src/chat/mastra.service')
       ).MastraService
     );
     return service.mastra();
@@ -67,9 +65,7 @@ export class OptionalServices {
   async relay() {
     return (await this.chat()).get(
       (
-        await import(
-          '../../../libraries/nestjs-libraries/src/chat/mcp.relay.service'
-        )
+        await import('../../../libraries/nestjs-libraries/src/chat/mcp.relay.service')
       ).McpRelayService
     );
   }
@@ -83,10 +79,13 @@ export class OptionalServices {
 
   private async buildRouter() {
     const router = Router();
-    const { startMcp } = await import(
-      '../../../libraries/nestjs-libraries/src/chat/start.mcp'
-    );
-    await startMcp(await this.chat(), router);
+    const { startMcp } =
+      await import('../../../libraries/nestjs-libraries/src/chat/start.mcp');
+    startMcp(this.root, router, async () => {
+      const { buildMcpServers } =
+        await import('../../../libraries/nestjs-libraries/src/chat/mcp.servers');
+      return buildMcpServers(await this.chat());
+    });
     return router;
   }
 }

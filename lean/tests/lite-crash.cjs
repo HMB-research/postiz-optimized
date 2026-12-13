@@ -30,6 +30,12 @@ const post = {
       ['postSocialPending', async () => process.exit(75)],
     ])
   );
+  // Leave a second job in the durable queue across this forced exit.
+  const delayed = process.argv[3];
+  await store.start('postWorkflowV112', {
+    workflowId: delayed,
+    args: [{ postId: delayed, organizationId: 'org', taskQueue: 'test' }],
+  });
   await store.start('postWorkflowV112', {
     workflowId: id,
     args: [{ postId: id, organizationId: 'org', taskQueue: 'test' }],

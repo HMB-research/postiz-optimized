@@ -1,4 +1,4 @@
-import Stripe from 'stripe';
+import type Stripe from 'stripe';
 import { BadRequestException } from '@nestjs/common';
 import { Organization, User } from '@prisma/client';
 import { SubscriptionService } from '@gitroom/nestjs-libraries/database/prisma/subscriptions/subscription.service';
@@ -22,9 +22,17 @@ import {
 
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_nothing', {
-  apiVersion: '2026-11-18.endive',
-});
+let client: Stripe;
+
+function getStripe() {
+  if (!client) {
+    const StripeClient = require('stripe') as typeof Stripe;
+    client = new StripeClient(process.env.STRIPE_SECRET_KEY || 'sk_nothing', {
+      apiVersion: '2026-11-18.endive',
+    });
+  }
+  return client;
+}
 
 @PaymentProvider({ provider: STRIPE_PROVIDER })
 export class StripeService extends PaymentProviderAbstract {
@@ -40,7 +48,7 @@ export class StripeService extends PaymentProviderAbstract {
     super();
   }
   validateRequest(rawBody: Buffer, signature: string, endpointSecret: string) {
-    return stripe.webhooks.constructEvent(rawBody, signature, endpointSecret);
+    return getStripe().webhooks.constructEvent(rawBody, signature, endpointSecret);
   }
 
   validateWebhook(
@@ -99,7 +107,7 @@ export class StripeService extends PaymentProviderAbstract {
 
     console.log('Checking card');
 
-    const paymentMethods = await stripe.paymentMethods.list({
+    const paymentMethods = await getStripe().paymentMethods.list({
       customer: event.data.object.customer as string,
     });
 
@@ -119,7 +127,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     try {
-      const paymentIntent = await stripe.paymentIntents.create({
+      const paymentIntent = await getStripe().paymentIntents.create({
         amount: 100,
         currency: 'usd',
         payment_method: latestMethod.id,
@@ -130,7 +138,7 @@ export class StripeService extends PaymentProviderAbstract {
       });
 
       if (paymentIntent.status === 'requires_capture') {
-        await stripe.paymentIntents.cancel(paymentIntent.id as string);
+        await getStripe().paymentIntents.cancel(paymentIntent.id as string);
         return true;
       }
 
@@ -151,7 +159,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     try {
-      await stripe.subscriptions.cancel(event.data.object.id as string);
+      await getStripe().subscriptions.cancel(event.data.object.id as string);
     } catch (err) {
       console.error(
         'stripe_card_check_cancel_failed',
@@ -164,7 +172,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     try {
-      await stripe.paymentMethods.detach(paymentMethods.data[0].id);
+      await getStripe().paymentMethods.detach(paymentMethods.data[0].id);
     } catch (err) {
       console.error(
         'stripe_card_check_detach_failed',
@@ -198,7 +206,7 @@ export class StripeService extends PaymentProviderAbstract {
     );
     if (isDuplicate) {
       if (liveSubscriptions.some((f) => f.id === event.data.object.id)) {
-        await stripe.subscriptions.cancel(event.data.object.id);
+        await getStripe().subscriptions.cancel(event.data.object.id);
       }
       console.log('stripe_duplicate_subscription_cancelled', {
         stripe_event_type: event.type,
@@ -312,7 +320,7 @@ export class StripeService extends PaymentProviderAbstract {
   // Never throws, it is used by code that runs inside Stripe webhooks.
   private async getInvoicePaymentIntents(invoiceId: string) {
     try {
-      const invoice = await stripe.invoices.retrieve(invoiceId, {
+      const invoice = await getStripe().invoices.retrieve(invoiceId, {
         expand: ['payments.data.payment.payment_intent'],
       });
       return (invoice.payments?.data || [])
@@ -333,7 +341,7 @@ export class StripeService extends PaymentProviderAbstract {
   // Never throws, a failure on one invoice does not stop the others.
   private async keepCardOfUnpaidInvoices(subscriptionId: string) {
     try {
-      const invoices = await stripe.invoices.list({
+      const invoices = await getStripe().invoices.list({
         subscription: subscriptionId,
         limit: 100,
       });
@@ -357,7 +365,7 @@ export class StripeService extends PaymentProviderAbstract {
           }
 
           try {
-            await stripe.paymentIntents.update(paymentIntent.id, {
+            await getStripe().paymentIntents.update(paymentIntent.id, {
               setup_future_usage: 'off_session',
             });
           } catch (err) {
@@ -408,7 +416,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
     await Promise.all(
       [...emailByCustomer].map(([customerId, email]) =>
-        stripe.customers
+        getStripe().customers
           .update(customerId, {
             email: email.indexOf('@') > -1 ? email : `${email}@postiz.com`,
           })
@@ -423,7 +431,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     const users = await this._organizationService.getTeam(organization.id);
-    const customer = await stripe.customers.create({
+    const customer = await getStripe().customers.create({
       email:
         users.users[0].user.email.indexOf('@') > -1
           ? users.users[0].user.email
@@ -438,7 +446,7 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   async getPackages() {
-    const products = await stripe.prices.list({
+    const products = await getStripe().prices.list({
       active: true,
       expand: ['data.tiers', 'data.product'],
       lookup_keys: [
@@ -465,7 +473,7 @@ export class StripeService extends PaymentProviderAbstract {
     const org = await this._organizationService.getOrgById(organizationId);
     const customer = await this.createOrGetCustomer(org!);
     const priceData = pricing[body.billing];
-    const allProducts = await stripe.products.list({
+    const allProducts = await getStripe().products.list({
       active: true,
       expand: ['data.prices'],
     });
@@ -474,12 +482,12 @@ export class StripeService extends PaymentProviderAbstract {
       allProducts.data.find(
         (product) => product.name.toUpperCase() === body.billing.toUpperCase()
       ) ||
-      (await stripe.products.create({
+      (await getStripe().products.create({
         active: true,
         name: body.billing,
       }));
 
-    const pricesList = await stripe.prices.list({
+    const pricesList = await getStripe().prices.list({
       active: true,
       product: findProduct!.id,
     });
@@ -496,7 +504,7 @@ export class StripeService extends PaymentProviderAbstract {
               : priceData.year_price) *
               100
       ) ||
-      (await stripe.prices.create({
+      (await getStripe().prices.create({
         active: true,
         product: findProduct!.id,
         currency: 'usd',
@@ -512,7 +520,7 @@ export class StripeService extends PaymentProviderAbstract {
 
     const currentUserSubscription = {
       data: (
-        await stripe.subscriptions.list({
+        await getStripe().subscriptions.list({
           customer,
           status: 'all',
         })
@@ -520,7 +528,7 @@ export class StripeService extends PaymentProviderAbstract {
     };
 
     try {
-      const price = await stripe.invoices.createPreview({
+      const price = await getStripe().invoices.createPreview({
         customer,
         subscription: currentUserSubscription?.data?.[0]?.id,
         subscription_details: {
@@ -547,7 +555,7 @@ export class StripeService extends PaymentProviderAbstract {
   async getCustomerSubscriptions(organizationId: string) {
     const org = (await this._organizationService.getOrgById(organizationId))!;
     const customer = org.paymentId;
-    return stripe.subscriptions.list({
+    return getStripe().subscriptions.list({
       customer: customer!,
       status: 'all',
     });
@@ -559,7 +567,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     return (
-      await stripe.subscriptions.list({
+      await getStripe().subscriptions.list({
         customer,
         status: 'all',
         expand: ['data.latest_invoice'],
@@ -595,7 +603,7 @@ export class StripeService extends PaymentProviderAbstract {
       }
       let cancel_at: number | null = null;
       for (const s of subscriptions) {
-        const updated = await stripe.subscriptions.update(s.id, {
+        const updated = await getStripe().subscriptions.update(s.id, {
           cancel_at_period_end: false,
           metadata: { service: 'gitroom', id },
         });
@@ -623,7 +631,7 @@ export class StripeService extends PaymentProviderAbstract {
     if (hasFailedPayment) {
       // Payment already failed — cancel immediately and delete subscription
       for (const s of subscriptions) {
-        await stripe.subscriptions.cancel(s.id);
+        await getStripe().subscriptions.cancel(s.id);
       }
       await this.voidUnpaidInvoices(customer);
       await this._subscriptionService.deleteSubscription(
@@ -640,7 +648,7 @@ export class StripeService extends PaymentProviderAbstract {
     // Payment succeeded — cancel at end of billing period
     let cancel_at: number | null = null;
     for (const s of subscriptions) {
-      const updated = await stripe.subscriptions.update(s.id, {
+      const updated = await getStripe().subscriptions.update(s.id, {
         cancel_at_period_end: true,
         metadata: { service: 'gitroom', id },
       });
@@ -667,7 +675,7 @@ export class StripeService extends PaymentProviderAbstract {
       return;
     }
 
-    const subscriptions = await stripe.subscriptions.list({
+    const subscriptions = await getStripe().subscriptions.list({
       customer: org.paymentId,
       status: 'all',
       limit: 100,
@@ -676,7 +684,7 @@ export class StripeService extends PaymentProviderAbstract {
     for (const subscription of subscriptions.data.filter(
       (f) => f.status !== 'canceled'
     )) {
-      await stripe.subscriptions.cancel(subscription.id);
+      await getStripe().subscriptions.cancel(subscription.id);
     }
     await this.voidUnpaidInvoices(org.paymentId);
 
@@ -692,7 +700,7 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   async createBillingPortalLink(customer: string) {
-    return stripe.billingPortal.sessions.create({
+    return getStripe().billingPortal.sessions.create({
       customer,
       return_url: process.env['FRONTEND_URL'] + '/billing',
     });
@@ -705,7 +713,7 @@ export class StripeService extends PaymentProviderAbstract {
    */
   private async findAutoApplyPromotionCode(): Promise<string | null> {
     try {
-      const promotionCodes = await stripe.promotionCodes.list({
+      const promotionCodes = await getStripe().promotionCodes.list({
         active: true,
         limit: 100,
       });
@@ -762,7 +770,7 @@ export class StripeService extends PaymentProviderAbstract {
     const user = await this._userService.getUserById(userId);
 
     try {
-      await stripe.customers.update(customer, {
+      await getStripe().customers.update(customer, {
         email:
           user.email.indexOf('@') > -1
             ? user.email
@@ -785,7 +793,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     const isUtm = body.utm ? `&utm_source=${body.utm}` : '';
-    const { client_secret } = await stripe.checkout.sessions.create({
+    const { client_secret } = await getStripe().checkout.sessions.create({
       ui_mode: 'custom',
       customer,
       return_url:
@@ -838,7 +846,7 @@ export class StripeService extends PaymentProviderAbstract {
     const isUtm = body.utm ? `&utm_source=${body.utm}` : '';
 
     if (body.dub) {
-      await stripe.customers.update(customer, {
+      await getStripe().customers.update(customer, {
         metadata: {
           dubCustomerExternalId: userId,
           dubClickId: body.dub,
@@ -846,7 +854,7 @@ export class StripeService extends PaymentProviderAbstract {
       });
     }
 
-    const { url } = await stripe.checkout.sessions.create({
+    const { url } = await getStripe().checkout.sessions.create({
       customer,
       cancel_url: process.env['FRONTEND_URL'] + `/billing?cancel=true${isUtm}`,
       success_url:
@@ -903,7 +911,7 @@ export class StripeService extends PaymentProviderAbstract {
       return [];
     }
 
-    const invoices = await stripe.invoices.list({
+    const invoices = await getStripe().invoices.list({
       customer,
       limit: 100,
     });
@@ -943,24 +951,24 @@ export class StripeService extends PaymentProviderAbstract {
 
   async finishTrial(organization: Organization) {
     const list = (
-      await stripe.subscriptions.list({
+      await getStripe().subscriptions.list({
         customer: organization.paymentId,
       })
     ).data;
 
     const trialing = list.find((f) => f.status === 'trialing');
     if (!trialing) {
-      const subscription = await stripe.subscriptions.retrieve(list[0].id, {
+      const subscription = await getStripe().subscriptions.retrieve(list[0].id, {
         expand: ['latest_invoice'],
       });
       const invoice = subscription.latest_invoice as Stripe.Invoice | null;
       if (invoice?.status === 'open' && invoice.id) {
-        await stripe.invoices.pay(invoice.id).catch(() => {});
+        await getStripe().invoices.pay(invoice.id).catch(() => {});
       }
       return this.getRequiredActionFromSubscription(list[0].id);
     }
 
-    await stripe.subscriptions.update(trialing.id, {
+    await getStripe().subscriptions.update(trialing.id, {
       trial_end: 'now',
     });
 
@@ -968,13 +976,13 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   private async getRequiredActionFromSubscription(subscriptionId: string) {
-    const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
+    const subscription = await getStripe().subscriptions.retrieve(subscriptionId, {
       expand: ['latest_invoice'],
     });
 
     const latestInvoice = subscription.latest_invoice as Stripe.Invoice | null;
     const invoice = latestInvoice?.id
-      ? await stripe.invoices.retrieve(latestInvoice.id, {
+      ? await getStripe().invoices.retrieve(latestInvoice.id, {
           expand: ['payments.data.payment.payment_intent'],
         })
       : null;
@@ -1014,7 +1022,7 @@ export class StripeService extends PaymentProviderAbstract {
       return false;
     }
 
-    const list = await stripe.charges.list({
+    const list = await getStripe().charges.list({
       customer,
       limit: 1,
     });
@@ -1025,7 +1033,7 @@ export class StripeService extends PaymentProviderAbstract {
 
     const currentUserSubscription = {
       data: (
-        await stripe.subscriptions.list({
+        await getStripe().subscriptions.list({
           customer,
           status: 'all',
           expand: ['data.discounts'],
@@ -1057,7 +1065,7 @@ export class StripeService extends PaymentProviderAbstract {
 
     const currentUserSubscription = {
       data: (
-        await stripe.subscriptions.list({
+        await getStripe().subscriptions.list({
           customer,
           status: 'all',
           expand: ['data.discounts'],
@@ -1065,7 +1073,7 @@ export class StripeService extends PaymentProviderAbstract {
       ).data.find((f) => f.status === 'active' || f.status === 'trialing'),
     };
 
-    await stripe.subscriptions.update(currentUserSubscription.data.id, {
+    await getStripe().subscriptions.update(currentUserSubscription.data.id, {
       discounts: [
         {
           coupon: process.env.STRIPE_DISCOUNT_ID!,
@@ -1118,7 +1126,7 @@ export class StripeService extends PaymentProviderAbstract {
     if ((await this.getLiveSubscriptions(customer)).length) {
       return { blocked: true };
     }
-    const allProducts = await stripe.products.list({
+    const allProducts = await getStripe().products.list({
       active: true,
       expand: ['data.prices'],
     });
@@ -1127,12 +1135,12 @@ export class StripeService extends PaymentProviderAbstract {
       allProducts.data.find(
         (product) => product.name.toUpperCase() === body.billing.toUpperCase()
       ) ||
-      (await stripe.products.create({
+      (await getStripe().products.create({
         active: true,
         name: body.billing,
       }));
 
-    const pricesList = await stripe.prices.list({
+    const pricesList = await getStripe().prices.list({
       active: true,
       product: findProduct!.id,
     });
@@ -1148,7 +1156,7 @@ export class StripeService extends PaymentProviderAbstract {
               : priceData.year_price) *
               100
       ) ||
-      (await stripe.prices.create({
+      (await getStripe().prices.create({
         active: true,
         product: findProduct!.id,
         currency: 'usd',
@@ -1184,7 +1192,7 @@ export class StripeService extends PaymentProviderAbstract {
     const priceData = pricing[body.billing];
     const org = await this._organizationService.getOrgById(organizationId);
     const customer = await this.createOrGetCustomer(org!);
-    const allProducts = await stripe.products.list({
+    const allProducts = await getStripe().products.list({
       active: true,
       expand: ['data.prices'],
     });
@@ -1193,12 +1201,12 @@ export class StripeService extends PaymentProviderAbstract {
       allProducts.data.find(
         (product) => product.name.toUpperCase() === body.billing.toUpperCase()
       ) ||
-      (await stripe.products.create({
+      (await getStripe().products.create({
         active: true,
         name: body.billing,
       }));
 
-    const pricesList = await stripe.prices.list({
+    const pricesList = await getStripe().prices.list({
       active: true,
       product: findProduct!.id,
     });
@@ -1214,7 +1222,7 @@ export class StripeService extends PaymentProviderAbstract {
               : priceData.year_price) *
               100
       ) ||
-      (await stripe.prices.create({
+      (await getStripe().prices.create({
         active: true,
         product: findProduct!.id,
         currency: 'usd',
@@ -1245,7 +1253,7 @@ export class StripeService extends PaymentProviderAbstract {
 
     const currentUserSubscription = {
       data: (
-        await stripe.subscriptions.list({
+        await getStripe().subscriptions.list({
           customer,
           status: 'all',
         })
@@ -1253,7 +1261,7 @@ export class StripeService extends PaymentProviderAbstract {
     };
 
     try {
-      await stripe.subscriptions.update(currentUserSubscription.data[0].id, {
+      await getStripe().subscriptions.update(currentUserSubscription.data[0].id, {
         cancel_at_period_end: false,
         metadata: {
           service: 'gitroom',
@@ -1322,7 +1330,7 @@ export class StripeService extends PaymentProviderAbstract {
         return;
       }
 
-      const subscription = await stripe.subscriptions.retrieve(
+      const subscription = await getStripe().subscriptions.retrieve(
         typeof subscriptionId === 'string' ? subscriptionId : subscriptionId.id,
         { expand: ['discounts.source.coupon'] }
       );
@@ -1352,7 +1360,7 @@ export class StripeService extends PaymentProviderAbstract {
 
       // runs once: not when a subscription is live, and not when one was
       // already created for this payment (the event may be redelivered later)
-      const others = await stripe.subscriptions.list({
+      const others = await getStripe().subscriptions.list({
         customer,
         status: 'all',
         limit: 100,
@@ -1436,7 +1444,7 @@ export class StripeService extends PaymentProviderAbstract {
         .map((c) => ({ coupon: c.id }));
 
       const card = await this.getCardKeptByInvoice(invoice.id, customer);
-      const created = await stripe.subscriptions.create(
+      const created = await getStripe().subscriptions.create(
         {
           customer,
           ...(card ? { default_payment_method: card } : {}),
@@ -1499,7 +1507,7 @@ export class StripeService extends PaymentProviderAbstract {
         return undefined;
       }
 
-      const owner = (await stripe.paymentMethods.retrieve(card)).customer;
+      const owner = (await getStripe().paymentMethods.retrieve(card)).customer;
       return (typeof owner === 'string' ? owner : owner?.id) === customer
         ? card
         : undefined;
@@ -1523,7 +1531,7 @@ export class StripeService extends PaymentProviderAbstract {
       }
 
       const cancelled = (
-        await stripe.subscriptions.list({
+        await getStripe().subscriptions.list({
           customer,
           status: 'canceled',
           limit: 100,
@@ -1536,7 +1544,7 @@ export class StripeService extends PaymentProviderAbstract {
       }
 
       for (const status of ['open', 'uncollectible'] as const) {
-        const invoices = await stripe.invoices.list({
+        const invoices = await getStripe().invoices.list({
           customer,
           status,
           limit: 100,
@@ -1551,7 +1559,7 @@ export class StripeService extends PaymentProviderAbstract {
           }
 
           try {
-            await stripe.invoices.voidInvoice(invoice.id);
+            await getStripe().invoices.voidInvoice(invoice.id);
           } catch (err) {
             console.error(
               'stripe_void_unpaid_invoices_failed',
@@ -1585,7 +1593,7 @@ export class StripeService extends PaymentProviderAbstract {
       }
 
       // invoices of other services sharing the Stripe account stop here
-      const subscription = await stripe.subscriptions.retrieve(
+      const subscription = await getStripe().subscriptions.retrieve(
         typeof subscriptionId === 'string' ? subscriptionId : subscriptionId.id
       );
       if (
@@ -1595,7 +1603,7 @@ export class StripeService extends PaymentProviderAbstract {
         return;
       }
 
-      const paidInvoices = await stripe.invoices.list({
+      const paidInvoices = await getStripe().invoices.list({
         subscription: subscription.id,
         status: 'paid',
         limit: 100,
@@ -1707,7 +1715,7 @@ export class StripeService extends PaymentProviderAbstract {
       return [];
     }
 
-    const charges = await stripe.charges.list({
+    const charges = await getStripe().charges.list({
       customer: org.paymentId,
       limit: 100,
     });
@@ -1735,7 +1743,7 @@ export class StripeService extends PaymentProviderAbstract {
     const invoicePdfMap: Record<string, string> = {};
     for (const invoiceId of invoiceIds) {
       try {
-        const inv = await stripe.invoices.retrieve(invoiceId);
+        const inv = await getStripe().invoices.retrieve(invoiceId);
         if (inv.invoice_pdf) {
           invoicePdfMap[invoiceId] = inv.invoice_pdf;
         }
@@ -1764,7 +1772,7 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   private async hasUnresolvedDispute(chargeId: string) {
-    const disputes = await stripe.disputes.list({ charge: chargeId });
+    const disputes = await getStripe().disputes.list({ charge: chargeId });
     return disputes.data.some(
       (f) => f.status !== 'won' && f.status !== 'warning_closed'
     );
@@ -1789,7 +1797,7 @@ export class StripeService extends PaymentProviderAbstract {
             `Charge ${chargeId} was disputed and thus cannot be refunded`;
           continue;
         }
-        await stripe.refunds.create({ charge: chargeId });
+        await getStripe().refunds.create({ charge: chargeId });
         refunded.push(chargeId);
       } catch (err) {
         console.error(
@@ -1820,7 +1828,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     for (const subscription of subscriptions) {
-      await stripe.subscriptions.cancel(subscription.id);
+      await getStripe().subscriptions.cancel(subscription.id);
     }
     await this.voidUnpaidInvoices(customer);
     await this._subscriptionService.deleteSubscription(
@@ -1864,7 +1872,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     return (
-      await stripe.subscriptions.list({
+      await getStripe().subscriptions.list({
         customer: paymentId,
         status: 'all',
         expand: ['data.discounts.source.coupon'],
@@ -1892,7 +1900,7 @@ export class StripeService extends PaymentProviderAbstract {
     let nextPayment: number | null = null;
     if (stripeSubscription) {
       try {
-        const preview = await stripe.invoices.createPreview({
+        const preview = await getStripe().invoices.createPreview({
           customer: org!.paymentId!,
           subscription: stripeSubscription.id,
         });
@@ -1954,7 +1962,7 @@ export class StripeService extends PaymentProviderAbstract {
       };
     }
 
-    const coupon = await stripe.coupons.create({
+    const coupon = await getStripe().coupons.create({
       name: `Admin coupon for ${org!.name}`,
       ...(body.type === 'percentage'
         ? { percent_off: body.value }
@@ -1965,7 +1973,7 @@ export class StripeService extends PaymentProviderAbstract {
       metadata: { service: 'gitroom', organizationId },
     });
 
-    await stripe.subscriptions.update(stripeSubscription.id, {
+    await getStripe().subscriptions.update(stripeSubscription.id, {
       discounts: [
         {
           coupon: coupon.id,
@@ -1996,7 +2004,7 @@ export class StripeService extends PaymentProviderAbstract {
       };
     }
 
-    await stripe.subscriptions.deleteDiscount(stripeSubscription.id);
+    await getStripe().subscriptions.deleteDiscount(stripeSubscription.id);
 
     return { cancelled: true };
   }
@@ -2013,7 +2021,7 @@ export class StripeService extends PaymentProviderAbstract {
     const customer = org.paymentId;
 
     const subscriptions = (
-      await stripe.subscriptions.list({
+      await getStripe().subscriptions.list({
         customer,
         status: 'all',
         limit: 100,
@@ -2028,7 +2036,7 @@ export class StripeService extends PaymentProviderAbstract {
     }
 
     const charges = (
-      await stripe.charges.list({
+      await getStripe().charges.list({
         customer,
         limit: 100,
       })
@@ -2057,7 +2065,7 @@ export class StripeService extends PaymentProviderAbstract {
       }
 
       try {
-        const invoicePayments = await stripe.invoicePayments.list({
+        const invoicePayments = await getStripe().invoicePayments.list({
           payment: { type: 'payment_intent', payment_intent: paymentIntentId },
           status: 'paid',
           limit: 2,
@@ -2067,7 +2075,7 @@ export class StripeService extends PaymentProviderAbstract {
         }
 
         const paidInvoice = invoicePayments.data[0].invoice;
-        const invoice = await stripe.invoices.retrieve(
+        const invoice = await getStripe().invoices.retrieve(
           typeof paidInvoice === 'string' ? paidInvoice : paidInvoice.id
         );
         const invoiceCustomer =
@@ -2147,7 +2155,7 @@ export class StripeService extends PaymentProviderAbstract {
 
     const org = await this._organizationService.getOrgById(organizationId);
 
-    await stripe.refunds.create(
+    await getStripe().refunds.create(
       {
         charge: preview.chargeId,
         amount: Math.round(preview.amount * 100),
@@ -2160,7 +2168,7 @@ export class StripeService extends PaymentProviderAbstract {
     );
 
     for (const subscriptionId of preview.subscriptionIds) {
-      await stripe.subscriptions.cancel(subscriptionId);
+      await getStripe().subscriptions.cancel(subscriptionId);
     }
     await this.voidUnpaidInvoices(org?.paymentId);
 

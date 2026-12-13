@@ -8,8 +8,7 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { Integration } from '@prisma/client';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
-import { google } from 'googleapis';
-import { OAuth2Client } from 'google-auth-library/build/src/auth/oauth2client';
+import type { OAuth2Client } from 'google-auth-library/build/src/auth/oauth2client';
 import { YoutubeSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/youtube.settings.dto';
 import {
   BadBody,
@@ -30,26 +29,30 @@ import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorato
 import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
 
 const clientAndYoutube = () => {
-  const client = new google.auth.OAuth2({
+  // Load only the Google APIs used here, and only on first use.
+  const oauth2Api = require('googleapis/build/src/apis/oauth2') as typeof import('googleapis/build/src/apis/oauth2');
+  const youtubeApi = require('googleapis/build/src/apis/youtube') as typeof import('googleapis/build/src/apis/youtube');
+  const youtubeAnalyticsApi = require('googleapis/build/src/apis/youtubeAnalytics') as typeof import('googleapis/build/src/apis/youtubeAnalytics');
+  const client = new oauth2Api.auth.OAuth2({
     clientId: process.env.YOUTUBE_CLIENT_ID,
     clientSecret: process.env.YOUTUBE_CLIENT_SECRET,
     redirectUri: `${process.env.FRONTEND_URL}/integrations/social/youtube`,
   });
 
   const youtube = (newClient: OAuth2Client) =>
-    google.youtube({
+    youtubeApi.youtube({
       version: 'v3',
       auth: newClient,
     });
 
   const youtubeAnalytics = (newClient: OAuth2Client) =>
-    google.youtubeAnalytics({
+    youtubeAnalyticsApi.youtubeAnalytics({
       version: 'v2',
       auth: newClient,
     });
 
   const oauth2 = (newClient: OAuth2Client) =>
-    google.oauth2({
+    oauth2Api.oauth2({
       version: 'v2',
       auth: newClient,
     });

@@ -6,8 +6,7 @@ import {
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
-import { google } from 'googleapis';
-import { OAuth2Client } from 'google-auth-library/build/src/auth/oauth2client';
+import type { OAuth2Client } from 'google-auth-library/build/src/auth/oauth2client';
 import {
   BadBody,
   SocialAbstract,
@@ -20,7 +19,9 @@ import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashbo
 import { GmbSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/gmb.settings.dto';
 
 const clientAndGmb = () => {
-  const client = new google.auth.OAuth2({
+  // Load only the Google APIs used here, and only on first use.
+  const oauth2Api = require('googleapis/build/src/apis/oauth2') as typeof import('googleapis/build/src/apis/oauth2');
+  const client = new oauth2Api.auth.OAuth2({
     clientId: process.env.GOOGLE_GMB_CLIENT_ID || process.env.YOUTUBE_CLIENT_ID,
     clientSecret:
       process.env.GOOGLE_GMB_CLIENT_SECRET || process.env.YOUTUBE_CLIENT_SECRET,
@@ -28,7 +29,7 @@ const clientAndGmb = () => {
   });
 
   const oauth2 = (newClient: OAuth2Client) =>
-    google.oauth2({
+    oauth2Api.oauth2({
       version: 'v2',
       auth: newClient,
     });

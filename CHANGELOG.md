@@ -1,10 +1,29 @@
 # Postiz Optimized changelog
 
+[Compare memory by iteration](README.md#memory-by-iteration) from the upstream deployment through Lite, including standby, light traffic and authenticated MCP.
+
+## 2026-12-12 · Load optional services on demand
+
+Listing integrations now skips the Google API catalog. YouTube and Google Business Profile use the relevant API modules. MCP discovery, preflight and rejected credentials skip Mastra initialization. The first authenticated MCP request initializes the servers, and concurrent requests share that work. The backend loads Sentry when a DSN is configured. Stripe, Neynar and SMTP clients initialize on first use.
+
+| Whole-project median | Lite at 36713973 | On demand | Memory saved | Prior CPU | New CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [API before first UI visit](lean/benchmarks/on-demand-api.csv) | 216.4 MiB | 197.5 MiB | 18.9 MiB (8.7%) | 1.67% | 1.76% |
+| [Idle after opening the UI](lean/benchmarks/on-demand-idle.csv) | 265.7 MiB | 257.2 MiB | 8.5 MiB (3.2%) | 1.75% | 1.82% |
+| [Light traffic](lean/benchmarks/on-demand-active.csv) | 425.5 MiB | 273.8 MiB | 151.7 MiB (35.6%) | 1.89% | 2.14% |
+| [Idle after sign-in and MCP initialization](lean/benchmarks/on-demand-loaded.csv) | 488.1 MiB | 406.1 MiB | 82.0 MiB (16.8%) | 1.91% | 1.71% |
+
+Two fresh Lite projects ran side by side with cron enabled and no connected channels. Each phase uses the median of five Docker totals ten seconds apart, including PostgreSQL. CPU uses one logical core as 100%. The light workload requested integrations, unauthenticated MCP and OAuth discovery, then the auth page and registration status every ten seconds. Compare builds within this run because memory varies across starts. [First and repeat page timings](lean/benchmarks/on-demand-latency.csv) are single observations. The last phase followed account creation, signed-in API and UI requests, media checks and three authenticated MCP handshakes. Its idle samples include the loaded tool servers. CPU medians rose slightly in the first three phases. The first auth page took 833 ms compared with 675 ms previously. These runs exclude live publishing, AI inference and build peaks.
+
+**Scheduling.** New future posts in Lite use DBOS delayed enqueue. PostgreSQL holds each job until its publish time. The existing workflow checks the post at dispatch. Older waiting runs keep their existing history. For [500 mock posts due one day later](lean/benchmarks/on-demand-backlog.csv), workflow status and notification polling fell from 3,000 reads in 30 seconds to zero. Retained worker heap grew by 0.6 MiB compared with 9.2 MiB previously. These are isolated JavaScript heap measurements. DBOS still checks the queue and promotes due jobs. Allow for dispatch latency. A local mock publication ran once, 922 ms after its deadline in the full test run.
+
+All 29 local tests passed, including delayed job recovery, replacement, cancellation, stale posts, repeat scheduling, MCP authorization and retry after initialization failure. Both images returned identical bodies for integration listing, the missing-credentials MCP response and dynamic OAuth discovery. The direct, Claude and dynamic MCP endpoints initialized successfully with a local organization key. Live third-party OAuth, provider mutations, payments, telemetry delivery and email delivery remain unverified.
+
 ## 2026-12-12 · Postiz Lite
 
 [Postiz Lite](lean/README.md#postiz-lite) runs the application and PostgreSQL in two containers. The API and DBOS worker stay online. An Axum gateway streams HTTP traffic and serves media and static assets. Next.js shares the API process after the first dynamic page request. PostgreSQL handles expiring cache entries, atomic locks, upload lists and workflow recovery. Lite is opt-in for fresh installations. Keep existing Temporal and PostgreSQL scheduler projects separate.
 
-**Measured savings against the prior always-on PostgreSQL build** were 87.3 MiB (25.0%) after loading the UI and 31.7 MiB (6.0%) during light traffic. CPU use increased. The previous build ran the Rust dispatcher and Redis. Both builds had cron enabled and no connected accounts.
+**Measured savings against the prior always-on PostgreSQL build** were 87.3 MiB (25.1%) after loading the UI and 31.6 MiB (6.0%) during light traffic. CPU use increased. The previous build ran the Rust dispatcher and Redis. Both builds had cron enabled and no connected accounts.
 
 | Whole-project median | Prior memory | Lite memory | Prior CPU | Lite CPU |
 | --- | ---: | ---: | ---: | ---: |

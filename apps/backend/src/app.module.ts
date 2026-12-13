@@ -9,8 +9,7 @@ import { ThrottlerBehindProxyGuard } from '@gitroom/nestjs-libraries/throttler/t
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ThirdPartyModule } from '@gitroom/nestjs-libraries/3rdparties/thirdparty.module';
 import { VideoModule } from '@gitroom/nestjs-libraries/videos/video.module';
-import { SentryModule } from '@sentry/nestjs/setup';
-import { FILTER } from '@gitroom/nestjs-libraries/sentry/sentry.exception';
+import { sentryModules, sentryFilters } from '@gitroom/nestjs-libraries/sentry/sentry.exception';
 import { getTemporalModule } from '@gitroom/nestjs-libraries/temporal/temporal.module';
 import { TemporalRegisterMissingSearchAttributesModule } from '@gitroom/nestjs-libraries/temporal/temporal.register';
 import { InfiniteWorkflowRegisterModule } from '@gitroom/nestjs-libraries/temporal/infinite.workflow.register';
@@ -33,7 +32,7 @@ const activities: typeof import('@gitroom/orchestrator/activities').activities =
 @Global()
 @Module({
   imports: [
-    SentryModule.forRoot(),
+    ...sentryModules,
     DatabaseModule,
     ApiModule,
     PublicApiModule,
@@ -79,7 +78,7 @@ const activities: typeof import('@gitroom/orchestrator/activities').activities =
   providers: [
     ...activities,
     OptionalServices,
-    FILTER,
+    ...sentryFilters,
     {
       provide: APP_GUARD,
       useClass: ThrottlerBehindProxyGuard,
