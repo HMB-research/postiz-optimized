@@ -17,6 +17,9 @@ class LiteWorker implements OnModuleInit, OnModuleDestroy {
     private modules: ModuleRef
   ) {}
   async onModuleInit() {
+    if (process.send && process.env.POSTIZ_LITE_WORKER_SOCKET) {
+      return this.store.connectProducer();
+    }
     await liteCache.init();
     const tasks = new Map();
     for (const type of activities) {

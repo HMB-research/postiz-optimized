@@ -1,14 +1,14 @@
 # Postiz Optimized
 
-**Always-on Lite used 89.5% less idle RAM than upstream**, saving 2,183 MiB across the stack. Switching Lite to PostgreSQL queue notifications cut its median CPU use by **64.2% at idle** and **57.2% under light traffic**.
+**Always-on Lite used 89.5% less idle RAM than upstream**, saving 2,183 MiB across the stack. The [Lite image](CHANGELOG.md#lite-runtime-footprint) is now **58.9% smaller** than the previous Lite build (5.44 → 2.24 GB).
 
 ## Resource savings
 
-![Whole-stack medians. Idle RAM fell from 2,440.3 MiB upstream to 257.2 MiB with Lite or 68.1 MiB in experimental standby, a 97.2% saving while asleep. Lite CPU fell from 2.10% to 0.75% of one core at idle and from 2.53% to 1.08% under light traffic.](lean/benchmarks/resource-savings.svg)
+![Whole-stack medians. Idle RAM fell from 2,440.3 MiB upstream to 257.2 MiB with Lite or 68.1 MiB in experimental standby, a 97.2% saving while asleep. Lite CPU fell from 2.10% to 0.75% of one core at idle and from 2.53% to 1.08% under light traffic. The Lite image shrank from 5.44 GB to 2.24 GB.](lean/benchmarks/resource-savings.svg)
 
 [Memory measurements](lean/README.md#idle-memory-benchmark) compare the nine-service upstream stack with [two-service Lite](lean/benchmarks/on-demand-idle.csv) after opening the UI and with a separate [experimental stack while asleep](lean/benchmarks/standby-idle-postgres.csv). The runs span different versions and schedulers. [CPU measurements](lean/benchmarks/lite-cpu-samples.csv) compare Lite before and after queue notifications. Savings use unrounded medians.
 
-These short local tests had no connected channels. Allow extra capacity for startup, media processing and publishing. See the [changelog](CHANGELOG.md) for workloads, timing and trade-offs.
+These short local tests had no connected channels. Allow extra capacity for startup, media processing and publishing. [Optional AI/MCP isolation](lean/README.md#optional-aimcp-worker) releases memory between sessions but needs more RAM while active. See the [changelog](CHANGELOG.md) for workloads, timing and trade-offs.
 
 ## Choose a deployment
 

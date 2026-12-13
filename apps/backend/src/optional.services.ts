@@ -1,10 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { LazyModuleLoader, ModuleRef } from '@nestjs/core';
 import { Router } from 'express';
+import { optionalWorker } from './lite-worker';
 
 // Keep a single in-flight initialization for simultaneous first requests.
 @Injectable()
 export class OptionalServices {
+  readonly worker = optionalWorker();
+
+  onModuleDestroy() {
+    this.worker?.close();
+  }
+
   private chatModule?: Promise<ModuleRef>;
   private agentModule?: Promise<ModuleRef>;
   private router?: Promise<Router>;
@@ -81,11 +88,16 @@ export class OptionalServices {
     const router = Router();
     const { startMcp } =
       await import('../../../libraries/nestjs-libraries/src/chat/start.mcp');
-    startMcp(this.root, router, async () => {
-      const { buildMcpServers } =
-        await import('../../../libraries/nestjs-libraries/src/chat/mcp.servers');
-      return buildMcpServers(await this.chat());
-    });
+    startMcp(
+      this.root,
+      router,
+      async () => {
+        const { buildMcpServers } =
+          await import('../../../libraries/nestjs-libraries/src/chat/mcp.servers');
+        return buildMcpServers(await this.chat());
+      },
+      this.worker?.forward
+    );
     return router;
   }
 }

@@ -49,6 +49,7 @@ export class CopilotController {
       return;
     }
 
+    if (this.optional.worker) return this.optional.worker.forward(req, res);
     const { CopilotRuntime, OpenAIAdapter, copilotRuntimeNodeHttpEndpoint } =
       await import('@copilotkit/runtime');
     const copilotRuntimeHandler = copilotRuntimeNodeHttpEndpoint({
@@ -77,6 +78,7 @@ export class CopilotController {
       Logger.warn('OpenAI API key not set, chat functionality will not work');
       return;
     }
+    if (this.optional.worker) return this.optional.worker.forward(req, res);
     const mastra = await this.optional.mastra();
     const { CopilotRuntime, OpenAIAdapter, copilotRuntimeNodeHttpEndpoint } =
       await import('@copilotkit/runtime');
@@ -128,25 +130,34 @@ export class CopilotController {
   @Get('/:thread/list')
   @CheckPolicies([AuthorizationActions.Create, Sections.AI])
   async getMessagesList(
+    @Req() req: Request,
+    @Res() res: Response,
     @GetOrgFromRequest() organization: Organization,
     @Param('thread') threadId: string
   ): Promise<any> {
+    if (this.optional.worker) return this.optional.worker.forward(req, res);
     const mastra = await this.optional.mastra();
     const memory = await mastra.getAgent('postiz').getMemory();
     try {
-      return await memory.recall({
+      const result = await memory.recall({
         resourceId: organization.id,
         threadId,
       });
+      return res.json(result);
     } catch (err) {
       Logger.warn(`Could not recall messages for thread ${threadId}: ${err}`);
-      return { messages: [] };
+      return res.json({ messages: [] });
     }
   }
 
   @Get('/list')
   @CheckPolicies([AuthorizationActions.Create, Sections.AI])
-  async getList(@GetOrgFromRequest() organization: Organization) {
+  async getList(
+    @Req() req: Request,
+    @Res() res: Response,
+    @GetOrgFromRequest() organization: Organization
+  ) {
+    if (this.optional.worker) return this.optional.worker.forward(req, res);
     const mastra = await this.optional.mastra();
     const memory = await mastra.getAgent('postiz').getMemory();
     const list = await memory.listThreads({
@@ -156,11 +167,11 @@ export class CopilotController {
       orderBy: { field: 'createdAt', direction: 'DESC' },
     });
 
-    return {
+    return res.json({
       threads: list.threads.map((p) => ({
         id: p.id,
         title: p.title,
       })),
-    };
+    });
   }
 }

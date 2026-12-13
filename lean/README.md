@@ -27,7 +27,8 @@ After the backend reports that it has started, leave the log viewer and run `./c
 
 ### How Lite works
 
-- The Rust Axum gateway streams requests and responses, handles byte ranges for uploaded media and serves compiled Next assets with immutable caching. A Rust header probe reads the dimensions of supported local images. Other formats, remote media and transformations keep their existing processing paths.
+- The Rust Axum gateway streams requests and responses, handles byte ranges for uploaded media and serves compiled Next assets with immutable caching. It serves 65 explicitly listed public images on GET and HEAD with revalidation, without initializing Next. Authentication and workspace routes still go through Next. A Rust header probe reads the dimensions of supported local images. Other formats, remote media and transformations keep their existing processing paths.
+- The Lite image packages runtime dependencies from compiled backend imports, Next file traces and explicit startup dependencies. It retains Prisma and only the Google API modules in use. When adding a computed import, check whether it needs an explicit entry in `lite-pack.cjs` and test the packaged image, not just the workspace. The standard runtime keeps its full production install.
 - The API, DBOS and dynamic UI share a Node process. The first dynamic page initializes Next.js once. It stays resident. Login, organization selection, translations and access checks still run through Next.js. The application has no idle shutdown. CPU-intensive activities can delay API requests.
 - Listing integrations skips the Google API catalog. Google clients, Stripe, Neynar and SMTP load when used. Sentry loads when configured. MCP discovery and rejected requests skip the AI tool server. Expect higher memory use and initial latency when an authenticated request first loads those tools.
 - PostgreSQL stores the workflow ID index, expiration times, atomic cache leases and upload lists. User lookups by ID use parameterized SQL. Most application queries still use Prisma. API throttling is local to the single process and resets on restart.
@@ -36,6 +37,12 @@ After the backend reports that it has started, leave the log viewer and run `./c
 - A claim precedes single-attempt provider calls. If the worker exits between the claim and the recorded response, recovery reports an uncertain outcome. Check the provider before manually retrying. This can leave an unsent post requiring attention. It cannot guarantee exactly-once delivery to an external API.
 
 **Deployment boundaries.** The initialization script creates a Lite schema on an empty volume. Startup checks that marker before Prisma sync. Keep the Lite database, Compose project and connected channels separate from both other schedulers. There is no workflow migration. To stop Lite, run `docker compose -f lite.yaml down` without deleting volumes. Before reverting to another scheduler, reconcile pending, successful and uncertain posts with the provider. Never run two schedulers on the same channels.
+
+### Optional AI/MCP worker
+
+For occasional use, set `POSTIZ_LITE_WORKER_IDLE_SECONDS=120` in `lean/.env` and recreate the Lite application with `docker compose -f lite.yaml up -d --no-deps postiz` from `lean/` after building the updated image. Set it back to `0` (default) to keep tools in-process. Valid values are whole seconds from 0 to 86400. Leave isolation off on machines without headroom for a second Node process or when frequent requests would keep it running.
+
+Authenticated MCP and Copilot chat, agent and history requests share one child over a private Unix socket. It repeats authorization and can submit workflows, but it does not own the scheduler, run maintenance jobs or start Next. Open response streams keep it awake. Discovery, rejected credentials and Copilot credit checks do not start it. The timeout starts after the last response; the next request pays for a cold start. Other AI paths are not moved. A failed request is not replayed automatically: check for side effects before retrying.
 
 ### Reproduce the Lite measurements
 

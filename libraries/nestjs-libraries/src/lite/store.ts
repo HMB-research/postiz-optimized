@@ -1,4 +1,4 @@
-import { DBOS } from '@dbos-inc/dbos-sdk';
+import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk';
 import { Client, Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { HistoryCipher } from '../queue/cipher';
@@ -18,12 +18,21 @@ export class LiteStore {
   private workflows: Record<string, Task>;
   private dispatch: LiteDispatch;
   private cleanup?: NodeJS.Timeout;
+  private producer?: DBOSClient;
   constructor(
     readonly db: Pool,
     private url: string,
     secret: string
   ) {
     this.cipher = new HistoryCipher(secret, 'postiz-lite-v1:');
+  }
+
+  async connectProducer(workflows = require('./workflows')) {
+    this.workflows = workflows;
+    this.producer = await DBOSClient.create({
+      systemDatabaseUrl: this.url,
+      systemDatabasePoolSize: 2,
+    });
   }
 
   async launch(tasks: Map<string, Task>, workflows = require('./workflows')) {
@@ -57,8 +66,8 @@ export class LiteStore {
       applicationVersion: version,
       systemDatabaseUrl: this.url,
       systemDatabasePoolSize: 5,
-      // Lite uses SQL messages for signals, not DBOS streams or events.
-      notificationCoalesceMs: 250,
+      notificationCoalesceMs: 60000,
+      schedulerPollingIntervalMs: 3600000,
       enableOTLP: false,
       logLevel: 'warn',
     });
@@ -92,6 +101,7 @@ export class LiteStore {
   }
 
   async close() {
+    if (this.producer) return this.producer.destroy();
     clearInterval(this.cleanup);
     await this.dispatch?.close();
     await DBOS.shutdown({ workflowCompletionTimeoutMS: 1000 });
@@ -213,7 +223,7 @@ export class LiteStore {
     } finally {
       client.release();
     }
-    if (cancel) await DBOS.cancelWorkflow(cancel);
+    if (cancel) await (this.producer ?? DBOS).cancelWorkflow(cancel);
     return { ...this.handle(id), run };
   }
 
@@ -222,7 +232,7 @@ export class LiteStore {
       'UPDATE postiz_lite.runs SET cancelled=true WHERE id=$1 RETURNING run',
       [id]
     );
-    if (rows.length) await DBOS.cancelWorkflow(rows[0].run);
+    if (rows.length) await (this.producer ?? DBOS).cancelWorkflow(rows[0].run);
   }
 
   private async lookup(id: string) {
@@ -253,8 +263,10 @@ export class LiteStore {
       },
       result: async () => {
         const { run } = await this.lookup(id);
-        return this.cipher.decode(run, -2, await DBOS.getResult<string>(run))
-          .value;
+        const result = this.producer
+          ? await this.producer.retrieveWorkflow<string>(run).getResult()
+          : await DBOS.getResult<string>(run);
+        return this.cipher.decode(run, -2, result).value;
       },
       terminate: () => this.terminateWorkflow(id),
     };

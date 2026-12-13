@@ -97,6 +97,41 @@ test('discovery and rejected requests skip Mastra, valid requests share initiali
   assert.equal(builds, 2);
 });
 
+test('only authenticated MCP requests reach the optional worker', async (t) => {
+  const { startMcp } = require(root + 'chat/start.mcp');
+  const app = express();
+  const forwarded = [];
+  const services = {
+    getOrgByApiKey: async (key) => (key === 'key' ? { id: 'local' } : null),
+    getOrgByOAuthToken: async () => null,
+  };
+  startMcp(
+    { get: () => services },
+    app,
+    assert.fail,
+    async (req, res) => {
+      forwarded.push(req.originalUrl);
+      res.sendStatus(204);
+    }
+  );
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  for (const path of ['/mcp', '/mcp/bad', '/sse/bad', '/message/bad', '/mcp-oauth']) {
+    const result = await fetch(origin + path);
+    assert.ok([400, 401].includes(result.status));
+  }
+  assert.equal((await fetch(origin + '/mcp', { method: 'OPTIONS' })).status, 200);
+  assert.deepEqual(forwarded, []);
+  const paths = ['/mcp', '/mcp/key', '/sse/key', '/message/key'];
+  for (const path of paths) {
+    const result = await fetch(origin + path, { headers: { authorization: 'Bearer key' } });
+    assert.equal(result.status, 204);
+  }
+  assert.deepEqual(forwarded, paths);
+});
+
 test('listing providers skips optional clients and Google loads only selected APIs', async () => {
   const { socialIntegrationList, IntegrationManager } = require(
     root + 'integrations/integration.manager'
@@ -135,6 +170,25 @@ test('listing providers skips optional clients and Google loads only selected AP
   }
   assert.ok(loaded('googleapis/build/src/apis/youtube'));
   assert.ok(loaded('googleapis/build/src/apis/youtubeAnalytics'));
+  assert.equal(loaded('googleapis/build/src/apis/drive'), false);
+});
+
+test('Google login loads only the OAuth client for user info', async (t) => {
+  const {
+    GoogleProvider,
+  } = require('../../apps/backend/dist/apps/backend/src/services/auth/providers/google.provider');
+  const profile = { id: 'local-user', email: 'user@example.invalid' };
+  const { OAuth2Client } = require('google-auth-library');
+  const request = t.mock.method(
+    OAuth2Client.prototype,
+    'request',
+    (options) => {
+      assert.match(String(options.url), /\/oauth2\/v2\/userinfo/);
+      return Promise.resolve({ data: profile });
+    }
+  );
+  assert.deepEqual(await new GoogleProvider().getUser('offline'), profile);
+  assert.equal(request.mock.callCount(), 1);
   assert.equal(loaded('googleapis/build/src/apis/drive'), false);
 });
 

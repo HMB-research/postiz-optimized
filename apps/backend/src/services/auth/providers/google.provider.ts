@@ -51,10 +51,11 @@ export class GoogleProvider extends AuthProviderAbstract {
   async getUser(providerToken: string) {
     const client = makeClient(defaultRedirect());
     client.setCredentials({ access_token: providerToken });
-    const { google } = await import('googleapis');
-    const { data } = await google
-      .oauth2({ version: 'v2', auth: client })
-      .userinfo.get();
+    const { oauth2 } = await import('googleapis/build/src/apis/oauth2');
+    const { data } = await oauth2({
+      version: 'v2',
+      auth: client,
+    }).userinfo.get();
 
     return {
       id: data.id!,
