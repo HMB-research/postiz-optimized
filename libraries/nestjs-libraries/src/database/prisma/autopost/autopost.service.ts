@@ -2,14 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { AutopostRepository } from '@gitroom/nestjs-libraries/database/prisma/autopost/autopost.repository';
 import { AutopostDto } from '@gitroom/nestjs-libraries/dtos/autopost/autopost.dto';
 import dayjs from 'dayjs';
-import { END, START, StateGraph } from '@langchain/langgraph';
+
 import { AutoPost, Integration } from '@prisma/client';
 import { BaseMessage } from '@langchain/core/messages';
 import striptags from 'striptags';
-import { ChatOpenAI } from '@langchain/openai';
+
 import { JSDOM } from 'jsdom';
 import { z } from 'zod';
-import { ChatPromptTemplate } from '@langchain/core/prompts';
+
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
 import Parser from 'rss-parser';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
@@ -38,7 +38,7 @@ interface WorkflowChannelsState {
   };
 }
 
-const model = new ChatOpenAI({
+const createModel = async () => new (await import('@langchain/openai')).ChatOpenAI({
   apiKey: process.env.OPENAI_API_KEY || 'sk-proj-',
   model: 'gpt-6.2-sol',
 });
@@ -198,8 +198,8 @@ export class AutopostService {
     return { success: false };
   }
 
-  static state = () =>
-    new StateGraph<WorkflowChannelsState>({
+  static state = async () =>
+    new (await import('@langchain/langgraph')).StateGraph<WorkflowChannelsState>({
       channels: {
         messages: {
           reducer: (currentState, updateValue) =>
@@ -252,7 +252,8 @@ export class AutopostService {
       };
     }
 
-    const structuredOutput = model.withStructuredOutput(generateContent);
+    const { ChatPromptTemplate } = await import('@langchain/core/prompts');
+    const structuredOutput = (await createModel()).withStructuredOutput(generateContent);
     const { socialMediaPostContent } = await ChatPromptTemplate.fromTemplate(
       `
         You are an assistant that gets raw 'description' of a content and generate a social media post content.
@@ -279,7 +280,8 @@ export class AutopostService {
   }
 
   async generatePicture(state: WorkflowChannelsState) {
-    const structuredOutput = model.withStructuredOutput(dallePrompt);
+    const { ChatPromptTemplate } = await import('@langchain/core/prompts');
+    const structuredOutput = (await createModel()).withStructuredOutput(dallePrompt);
     const { generatedTextToBeSentToDallE } =
       await ChatPromptTemplate.fromTemplate(
         `
@@ -378,7 +380,8 @@ export class AutopostService {
       return;
     }
 
-    const state = AutopostService.state();
+    const { START, END } = await import('@langchain/langgraph');
+    const state = await AutopostService.state();
     const workflow = state
       .addNode('generate-description', this.generateDescription.bind(this))
       .addNode('generate-picture', this.generatePicture.bind(this))

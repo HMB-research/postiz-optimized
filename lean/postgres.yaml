@@ -1,0 +1,16 @@
+# Experimental, fresh installations only. Keep the queue separate from Temporal installations.
+name: postiz-queue
+services:
+  temporal:
+    profiles: [temporal-disabled]
+  postiz:
+    extends:
+      file: source.yaml
+      service: postiz
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      POSTIZ_SCHEDULER: postgres

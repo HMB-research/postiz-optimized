@@ -1,3 +1,4 @@
+import { OptionalServices } from '@gitroom/backend/optional.services';
 import {
   Body,
   Controller,
@@ -20,7 +21,6 @@ import { CheckPolicies } from '@gitroom/backend/services/auth/permissions/permis
 import { ApiTags } from '@nestjs/swagger';
 import { GeneratorDto } from '@gitroom/nestjs-libraries/dtos/generator/generator.dto';
 import { CreateGeneratedPostsDto } from '@gitroom/nestjs-libraries/dtos/generator/create.generated.posts.dto';
-import { AgentGraphService } from '@gitroom/nestjs-libraries/agent/agent.graph.service';
 import { Response } from 'express';
 import { GetUserFromRequest } from '@gitroom/nestjs-libraries/user/user.from.request';
 import { ShortLinkService } from '@gitroom/nestjs-libraries/short-linking/short.link.service';
@@ -41,7 +41,7 @@ import { RealIP } from 'nestjs-real-ip';
 export class PostsController {
   constructor(
     private _postsService: PostsService,
-    private _agentGraphService: AgentGraphService,
+    private optional: OptionalServices,
     private _shortLinkService: ShortLinkService
   ) {}
 
@@ -282,7 +282,7 @@ export class PostsController {
   ) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     try {
-      for await (const event of this._agentGraphService.start(org.id, body)) {
+      for await (const event of (await this.optional.graph()).start(org.id, body)) {
         res.write(JSON.stringify(event) + '\n');
       }
     } catch (err) {

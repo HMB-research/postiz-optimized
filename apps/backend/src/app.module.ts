@@ -1,3 +1,4 @@
+import { OptionalServices } from '@gitroom/backend/optional.services';
 import { Global, Module } from '@nestjs/common';
 import { DatabaseModule } from '@gitroom/nestjs-libraries/database/prisma/database.module';
 import { ApiModule } from '@gitroom/backend/api/api.module';
@@ -6,12 +7,10 @@ import { PoliciesGuard } from '@gitroom/backend/services/auth/permissions/permis
 import { PublicApiModule } from '@gitroom/backend/public-api/public.api.module';
 import { ThrottlerBehindProxyGuard } from '@gitroom/nestjs-libraries/throttler/throttler.provider';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { AgentModule } from '@gitroom/nestjs-libraries/agent/agent.module';
 import { ThirdPartyModule } from '@gitroom/nestjs-libraries/3rdparties/thirdparty.module';
 import { VideoModule } from '@gitroom/nestjs-libraries/videos/video.module';
 import { SentryModule } from '@sentry/nestjs/setup';
 import { FILTER } from '@gitroom/nestjs-libraries/sentry/sentry.exception';
-import { ChatModule } from '@gitroom/nestjs-libraries/chat/chat.module';
 import { getTemporalModule } from '@gitroom/nestjs-libraries/temporal/temporal.module';
 import { TemporalRegisterMissingSearchAttributesModule } from '@gitroom/nestjs-libraries/temporal/temporal.register';
 import { InfiniteWorkflowRegisterModule } from '@gitroom/nestjs-libraries/temporal/infinite.workflow.register';
@@ -25,12 +24,13 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
     DatabaseModule,
     ApiModule,
     PublicApiModule,
-    AgentModule,
     ThirdPartyModule,
     VideoModule,
-    ChatModule,
-    getTemporalModule(false),
-    TemporalRegisterMissingSearchAttributesModule,
+    ...(process.env.POSTIZ_SCHEDULER === 'postgres'
+      ? [import('../../../libraries/nestjs-libraries/src/queue/queue.module').then(({ QueueModule }) => ({
+          module: QueueModule, global: true,
+        }))]
+      : [getTemporalModule(false), TemporalRegisterMissingSearchAttributesModule]),
     InfiniteWorkflowRegisterModule,
     ThrottlerModule.forRoot({
       throttlers: [
@@ -44,6 +44,7 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
   ],
   controllers: [],
   providers: [
+    OptionalServices,
     FILTER,
     {
       provide: APP_GUARD,
@@ -55,12 +56,11 @@ import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
     },
   ],
   exports: [
+    OptionalServices,
     DatabaseModule,
     ApiModule,
     PublicApiModule,
-    AgentModule,
     ThrottlerModule,
-    ChatModule,
   ],
 })
 export class AppModule {}

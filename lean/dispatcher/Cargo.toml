@@ -1,0 +1,12 @@
+[package]
+name = "postiz-dispatch"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+postgres = "0.19"
+fallible-iterator = "0.2"
+
+[profile.release]
+strip = true

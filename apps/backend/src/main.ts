@@ -4,8 +4,9 @@ import compression from 'compression';
 
 import { loadSwagger } from '@gitroom/helpers/swagger/load.swagger';
 import { json, raw } from 'express';
-import { Runtime } from '@temporalio/worker';
-Runtime.install({ shutdownSignals: [] });
+if (process.env.POSTIZ_SCHEDULER !== 'postgres') {
+  require('@temporalio/worker').Runtime.install({ shutdownSignals: [] });
+}
 
 process.env.TZ = 'UTC';
 
@@ -18,7 +19,8 @@ import { SubscriptionExceptionFilter } from '@gitroom/backend/services/auth/perm
 import { PostValidationExceptionFilter } from '@gitroom/backend/api/routes/posts.validation.exception';
 import { HttpExceptionFilter } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { ConfigurationChecker } from '@gitroom/helpers/configuration/configuration.checker';
-import { startMcp } from '@gitroom/nestjs-libraries/chat/start.mcp';
+import { OptionalServices } from '@gitroom/backend/optional.services';
+import type { Request, Response, NextFunction } from 'express';
 
 async function start() {
   const app = await NestFactory.create(AppModule, {
@@ -59,7 +61,19 @@ async function start() {
     },
   });
 
-  await startMcp(app);
+  if (process.env.POSTIZ_SCHEDULER === 'postgres') app.enableShutdownHooks();
+  const optional = app.get(OptionalServices);
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    if (!/^\/(?:mcp(?:-oauth(?:-chatgpt|-claude|-dynamic)?)?|sse|message|\.well-known)(?:\/|$)/i.test(req.path)) {
+      return next();
+    }
+    try {
+      const router = await optional.mcp();
+      router(req, res, next);
+    } catch (error) {
+      next(error);
+    }
+  });
 
   app.useGlobalPipes(
     new ValidationPipe({

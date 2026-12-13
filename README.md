@@ -1,7 +1,8 @@
 # Postiz Optimized
 
-This community fork packages [Postiz v2.26.4](https://github.com/gitroomhq/postiz-app/releases/tag/v2.26.4) for small self-hosted installations. It uses the official application image. The optimizations live in [lean/](lean/README.md).
+This community fork packages [Postiz v2.26.4](https://github.com/gitroomhq/postiz-app/releases/tag/v2.26.4) for small self-hosted installations. Choose the official image or build the optimized application from source. See the [changelog](CHANGELOG.md) for measurements and rollout limits.
 
+- **Source build** — [Build the optimized image](lean/README.md#build-from-source) with Temporal or try the experimental PostgreSQL scheduler on a fresh instance.
 - **New installation** — [Run the four-service stack](lean/README.md#new-installation-only) with Postiz, Redis, Temporal and one PostgreSQL server. Temporal uses PostgreSQL for workflow search.
 - **Existing deployment** — [Try the launcher override](lean/README.md#existing-installation) to remove idle processes while keeping your current databases and search index.
 
