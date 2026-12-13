@@ -1,10 +1,5 @@
 import { Pool } from 'pg';
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  randomBytes,
-} from 'node:crypto';
+import { HistoryCipher } from './cipher';
 
 export interface Job {
   id: string;
@@ -22,7 +17,7 @@ export interface Signal {
   name: string;
   args: any[];
 }
-interface Options {
+export interface Options {
   workflowId: string;
   args?: any[];
   workflowIdConflictPolicy?: string;
@@ -31,49 +26,13 @@ interface Options {
 }
 
 // Keep queue state outside Prisma's managed public schema.
-export class JobStore {
+export class JobStore extends HistoryCipher {
   readonly db: Pool;
-  private readonly key: Buffer;
   constructor(readonly url: string, secret: string) {
-    if (!secret) throw new Error('Queue history needs a persistent JWT_SECRET');
-    this.key = createHash('sha256')
-      .update('postiz-queue-v1:')
-      .update(secret)
-      .digest();
+    super(secret);
     this.db = new Pool({ connectionString: url, max: 3 });
     this.db.on('error', (error) =>
       console.error('Queue connection lost', error.message)
-    );
-  }
-
-  // Activity results can contain decrypted provider tokens. Never persist them
-  // as plain text in a checkpoint. Bind each entry to its run and position.
-  encode(run: string, index: number, entry: unknown) {
-    const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', this.key, iv);
-    cipher.setAAD(Buffer.from(run + ':' + index));
-    const data = cipher.update(JSON.stringify(entry));
-    return Buffer.concat([
-      iv,
-      data,
-      cipher.final(),
-      cipher.getAuthTag(),
-    ]).toString('base64');
-  }
-  decode(run: string, index: number, value: string) {
-    const data = Buffer.from(value, 'base64');
-    const cipher = createDecipheriv(
-      'aes-256-gcm',
-      this.key,
-      data.subarray(0, 12)
-    );
-    cipher.setAAD(Buffer.from(run + ':' + index));
-    cipher.setAuthTag(data.subarray(-16));
-    return JSON.parse(
-      Buffer.concat([
-        cipher.update(data.subarray(12, -16)),
-        cipher.final(),
-      ]).toString()
     );
   }
 

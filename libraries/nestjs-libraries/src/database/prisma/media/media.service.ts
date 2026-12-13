@@ -13,7 +13,7 @@ import {
   Sections,
   SubscriptionException,
 } from '@gitroom/backend/services/auth/permissions/permission.exception.class';
-import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowService } from '@gitroom/nestjs-libraries/temporal/bindings';
 import { TypedSearchAttributes } from '@temporalio/common';
 import { organizationId } from '@gitroom/nestjs-libraries/temporal/temporal.search.attribute';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
@@ -91,7 +91,7 @@ export class MediaService {
     private _openAi: OpenaiService,
     private _subscriptionService: SubscriptionService,
     private _videoManager: VideoManager,
-    private _temporalService: TemporalService
+    private _temporalService: WorkflowService
   ) {}
 
   async deleteMedia(org: string, id: string) {

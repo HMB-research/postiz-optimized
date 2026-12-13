@@ -58,7 +58,7 @@ export class ConfigurationChecker {
   }
 
   checkDatabaseServers() {
-    this.checkRedis();
+    if (this.cfg.POSTIZ_SCHEDULER !== 'dbos') this.checkRedis();
     this.checkIsValidUrl('DATABASE_URL');
   }
 

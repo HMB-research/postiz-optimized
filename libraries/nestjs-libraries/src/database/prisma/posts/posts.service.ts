@@ -41,7 +41,7 @@ import { resolve, sep } from 'path';
 import { OpenaiService } from '@gitroom/nestjs-libraries/openai/openai.service';
 dayjs.extend(utc);
 import * as Sentry from '@sentry/nestjs';
-import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowService } from '@gitroom/nestjs-libraries/temporal/bindings';
 import { TypedSearchAttributes } from '@temporalio/common';
 import {
   organizationId,
@@ -77,7 +77,7 @@ export class PostsService {
     private _mediaService: MediaService,
     private _shortLinkService: ShortLinkService,
     private _openaiService: OpenaiService,
-    private _temporalService: TemporalService,
+    private _temporalService: WorkflowService,
     private _refreshIntegrationService: RefreshIntegrationService,
     private _automationService: AutomationService
   ) {}

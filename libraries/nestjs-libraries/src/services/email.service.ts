@@ -4,14 +4,14 @@ import { ResendProvider } from '@gitroom/nestjs-libraries/emails/resend.provider
 import { EmptyProvider } from '@gitroom/nestjs-libraries/emails/empty.provider';
 import { NodeMailerProvider } from '@gitroom/nestjs-libraries/emails/node.mailer.provider';
 import { SesProvider } from '@gitroom/nestjs-libraries/emails/ses.provider';
-import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowService } from '@gitroom/nestjs-libraries/temporal/bindings';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { randomUUID } from 'crypto';
 
 @Injectable()
 export class EmailService {
   emailService: EmailInterface;
-  constructor(private _temporalService: TemporalService) {
+  constructor(private _temporalService: WorkflowService) {
     this.emailService = this.selectProvider(process.env.EMAIL_PROVIDER!);
     console.log('Email service provider:', this.emailService.name);
     for (const key of this.emailService.validateEnvKeys) {

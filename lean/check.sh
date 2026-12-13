@@ -21,7 +21,7 @@ async function check(port, path) {
   await frontend.body.cancel();
   const api = await check(5000, '/api/auth/can-register');
   assert.equal(typeof (await api.json()).register, 'boolean');
-  if (process.env.POSTIZ_SCHEDULER === 'postgres') {
+  if (['postgres', 'dbos'].includes(process.env.POSTIZ_SCHEDULER)) {
     const { Client } = require('pg');
     const db = new Client({connectionString: process.env.DATABASE_URL});
     await db.connect();
@@ -30,7 +30,16 @@ async function check(port, path) {
         "SELECT 1 FROM pg_locks WHERE locktype='advisory' AND classid=17310 AND objid=112 AND granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())"
       );
       assert.ok(result.rowCount, 'Dispatcher lock missing');
-      console.log('Frontend, API and PostgreSQL dispatcher are ready.');
+      if (process.env.POSTIZ_SCHEDULER === 'dbos') {
+        if (process.env.RUN_CRON) {
+          const jobs = await db.query(
+            "SELECT id FROM postiz_lite.runs JOIN dbos.workflow_status ON run=workflow_uuid WHERE id=ANY($1) AND NOT cancelled AND status IN ('PENDING','ENQUEUED')",
+            [['missing-post-workflow','automation-cleanup-workflow']]
+          );
+          assert.equal(jobs.rowCount, 2, 'DBOS maintenance jobs missing');
+        }
+        console.log('Frontend, API and DBOS are ready.');
+      } else console.log('Frontend, API and PostgreSQL dispatcher are ready.');
     } finally {
       await db.end();
     }

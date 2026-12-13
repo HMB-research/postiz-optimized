@@ -1,0 +1,255 @@
+import { DBOS } from '@dbos-inc/dbos-sdk';
+import { Client, Pool } from 'pg';
+import { randomUUID } from 'node:crypto';
+import { HistoryCipher } from '../queue/cipher';
+import type { Options } from '../queue/store';
+import { execute, Task } from './runtime';
+
+const active = ['PENDING', 'ENQUEUED', 'DELAYED'];
+const queue = 'postiz';
+const version = 'lite-v1';
+
+// DBOS owns timers, recovery and step history. Keep a separate index because
+// Postiz reuses logical IDs when a post is edited and DBOS run IDs are unique.
+export class LiteStore {
+  readonly cipher: HistoryCipher;
+  private owner: Client;
+  private workflows: Record<string, Task>;
+  private cleanup?: NodeJS.Timeout;
+  constructor(
+    readonly db: Pool,
+    private url: string,
+    secret: string
+  ) {
+    this.cipher = new HistoryCipher(secret, 'postiz-lite-v1:');
+  }
+
+  async launch(tasks: Map<string, Task>, workflows = require('./workflows')) {
+    this.owner = new Client({ connectionString: this.url });
+    await this.owner.connect();
+    this.owner.on('error', () => process.exit(1));
+    const lock = await this.owner.query(
+      'SELECT pg_try_advisory_lock(17310,112) AS owned'
+    );
+    if (!lock.rows[0].owned) {
+      await this.owner.end();
+      throw Error('A scheduler already owns this database');
+    }
+    await this.db.query(`
+      CREATE SCHEMA IF NOT EXISTS postiz_lite;
+      CREATE TABLE IF NOT EXISTS postiz_lite.runs (
+        id text PRIMARY KEY, run text UNIQUE NOT NULL, post_id text, cancelled boolean DEFAULT false
+      );
+      CREATE INDEX IF NOT EXISTS lite_posts ON postiz_lite.runs(post_id);
+      CREATE TABLE IF NOT EXISTS postiz_lite.claims (
+        run text, step integer, PRIMARY KEY(run,step)
+      );
+      CREATE TABLE IF NOT EXISTS postiz_lite.signals (
+        id text, seq bigserial PRIMARY KEY, data text NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS lite_signals ON postiz_lite.signals(id,seq);
+    `);
+    this.workflows = workflows;
+    DBOS.setConfig({
+      name: queue,
+      applicationVersion: version,
+      systemDatabaseUrl: this.url,
+      systemDatabasePoolSize: 5,
+      enableOTLP: false,
+      logLevel: 'warn',
+    });
+    for (const [kind, fn] of Object.entries(this.workflows)) {
+      if (typeof fn !== 'function') continue;
+      DBOS.registerWorkflow(
+        async (payload: string) => {
+          const run = DBOS.workflowID!;
+          const { id, args } = this.cipher.decode(run, -1, payload);
+          const value = await execute(
+            { store: this, run, id, kind, args, tasks },
+            fn
+          );
+          return this.cipher.encode(run, -2, { value });
+        },
+        { name: kind, serialization: 'portable' }
+      );
+    }
+    await DBOS.launch();
+    await DBOS.registerQueue(queue, { minPollingIntervalMs: 500 });
+    this.cleanup = setInterval(
+      () =>
+        this.prune().catch((err) =>
+          console.error('Lite history cleanup', err.message)
+        ),
+      3600000
+    ).unref();
+  }
+
+  async close() {
+    clearInterval(this.cleanup);
+    await DBOS.shutdown({ workflowCompletionTimeoutMS: 1000 });
+    await this.owner.end();
+  }
+
+  private async prune() {
+    const { rows } = await this.db.query(
+      `SELECT workflow_uuid FROM dbos.workflow_status
+      WHERE application_name=$1 AND completed_at < extract(epoch FROM now()-interval '7 days')*1000
+      LIMIT 500`,
+      [queue]
+    );
+    if (rows.length)
+      await DBOS.deleteWorkflows(rows.map((r) => r.workflow_uuid));
+    await this.db.query(`DELETE FROM postiz_lite.claims c WHERE NOT EXISTS
+      (SELECT FROM dbos.workflow_status WHERE workflow_uuid=c.run)`);
+    await this.db.query(`DELETE FROM postiz_lite.runs r WHERE NOT EXISTS
+      (SELECT FROM dbos.workflow_status WHERE workflow_uuid=r.run)`);
+  }
+
+  async start(
+    kind: string,
+    opts: Options,
+    source?: { run: string; consumed?: string; child?: string }
+  ) {
+    if (
+      !Object.hasOwn(this.workflows, kind) ||
+      typeof this.workflows[kind] !== 'function'
+    )
+      throw Error('Unknown workflow ' + kind);
+    const { workflowId: id, args = [], signal, signalArgs = [] } = opts;
+    const client = await this.db.connect();
+    let cancel: string | undefined;
+    let run: string;
+    try {
+      await client.query('BEGIN');
+      // Serialize even the first concurrent creation for a given logical ID.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+        [id]
+      );
+      if (source) {
+        const parent = await client.query(
+          'SELECT id FROM postiz_lite.runs WHERE run=$1 AND NOT cancelled FOR UPDATE',
+          [source.run]
+        );
+        if (!parent.rowCount) throw Error('Superseded workflow');
+      }
+      const {
+        rows: [old],
+      } = await client.query(
+        `SELECT r.*,s.status FROM postiz_lite.runs r
+        JOIN dbos.workflow_status s ON s.workflow_uuid=r.run WHERE r.id=$1 FOR UPDATE OF r`,
+        [id]
+      );
+      const running = old && !old.cancelled && active.includes(old.status);
+      const replace = opts.workflowIdConflictPolicy === 'TERMINATE_EXISTING';
+      if (
+        (running && !replace && !source?.consumed) ||
+        (source?.child && old)
+      ) {
+        run = old.run;
+      } else {
+        if (replace && running) cancel = old.run;
+        run = source?.child ?? randomUUID();
+        await client.query(
+          `INSERT INTO postiz_lite.runs(id,run,post_id) VALUES($1,$2,$3)
+          ON CONFLICT(id) DO UPDATE SET run=excluded.run,post_id=excluded.post_id,cancelled=false`,
+          [id, run, args[0]?.postId ?? null]
+        );
+        await client.query(
+          'DELETE FROM postiz_lite.signals WHERE id=$1 AND ($2::bigint IS NULL OR seq<=$2)',
+          [id, source?.consumed ?? null]
+        );
+        await client.query(
+          `SELECT dbos.enqueue_workflow($1,$2,ARRAY[to_json($3::text)],
+          workflow_id=>$4,app_version=>$5,application_name=>$2)`,
+          [kind, queue, this.cipher.encode(run, -1, { id, args }), run, version]
+        );
+      }
+      if (signal && signal !== 'poke') {
+        // Keep payloads across a digest rollover. The notification only wakes
+        // the receiver. An early wake can never shorten a scheduled sleep.
+        await client.query(
+          'INSERT INTO postiz_lite.signals(id,data) VALUES($1,$2)',
+          [id, this.cipher.encode(id, -3, { name: signal, args: signalArgs })]
+        );
+        await client.query("SELECT dbos.send_message($1,'true'::json,'wake')", [
+          run,
+        ]);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    if (cancel) await DBOS.cancelWorkflow(cancel);
+    return { ...this.handle(id), run };
+  }
+
+  async terminateWorkflow(id: string) {
+    const { rows } = await this.db.query(
+      'UPDATE postiz_lite.runs SET cancelled=true WHERE id=$1 RETURNING run',
+      [id]
+    );
+    if (rows.length) await DBOS.cancelWorkflow(rows[0].run);
+  }
+
+  private async lookup(id: string) {
+    const {
+      rows: [row],
+    } = await this.db.query(
+      `SELECT r.run,r.cancelled,s.status
+      FROM postiz_lite.runs r JOIN dbos.workflow_status s ON r.run=s.workflow_uuid WHERE r.id=$1`,
+      [id]
+    );
+    if (!row) throw Error('Workflow not found');
+    return row;
+  }
+  handle(id: string) {
+    return {
+      workflowId: id,
+      describe: async () => {
+        const { cancelled, status } = await this.lookup(id);
+        const name =
+          cancelled || status === 'CANCELLED'
+            ? 'TERMINATED'
+            : active.includes(status)
+              ? 'RUNNING'
+              : status === 'SUCCESS'
+                ? 'COMPLETED'
+                : 'FAILED';
+        return { status: { name } };
+      },
+      result: async () => {
+        const { run } = await this.lookup(id);
+        return this.cipher.decode(run, -2, await DBOS.getResult<string>(run))
+          .value;
+      },
+      terminate: () => this.terminateWorkflow(id),
+    };
+  }
+  async *list({ query }: { query: string }) {
+    const match = /^postId="([^"]+)" AND ExecutionStatus="Running"$/.exec(
+      query
+    );
+    if (!match) throw Error('Unsupported workflow filter');
+    const { rows } = await this.db.query(
+      `SELECT id FROM postiz_lite.runs r
+      JOIN dbos.workflow_status s ON r.run=s.workflow_uuid
+      WHERE post_id=$1 AND NOT cancelled AND s.status=ANY($2)`,
+      [match[1], active]
+    );
+    for (const { id } of rows) yield { workflowId: id };
+  }
+  readonly client = {
+    getWorkflowHandle: async (id: string) => this.handle(id),
+    getRawClient: () => ({
+      workflow: {
+        start: this.start.bind(this),
+        signalWithStart: this.start.bind(this),
+        list: this.list.bind(this),
+      },
+    }),
+  };
+}

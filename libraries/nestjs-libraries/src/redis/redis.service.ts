@@ -35,10 +35,16 @@ class MockRedis {
   // Add other Redis methods as needed for your tests
 }
 
-// Use real Redis if REDIS_URL is defined, otherwise use MockRedis
-export const ioRedis = process.env.REDIS_URL
-  ? new Redis(process.env.REDIS_URL, {
-      maxRetriesPerRequest: null,
-      connectTimeout: 10000,
-    })
-  : (new MockRedis() as unknown as Redis); // Type cast to Redis to maintain interface compatibility
+export const liteCache: import('../lite/cache').LiteCache | undefined =
+  process.env.POSTIZ_SCHEDULER === 'dbos'
+    ? new (require('../lite/cache').LiteCache)(process.env.DATABASE_URL)
+    : undefined;
+
+export const ioRedis = liteCache
+  ? (liteCache as unknown as Redis)
+  : process.env.REDIS_URL
+    ? new Redis(process.env.REDIS_URL, {
+        maxRetriesPerRequest: null,
+        connectTimeout: 10000,
+      })
+    : (new MockRedis() as unknown as Redis); // Type cast to Redis to maintain interface compatibility

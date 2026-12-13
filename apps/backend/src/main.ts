@@ -4,7 +4,8 @@ import compression from 'compression';
 
 import { loadSwagger } from '@gitroom/helpers/swagger/load.swagger';
 import { json, raw } from 'express';
-if (process.env.POSTIZ_SCHEDULER !== 'postgres') {
+const lite = process.env.POSTIZ_SCHEDULER === 'dbos';
+if (!lite && process.env.POSTIZ_SCHEDULER !== 'postgres') {
   require('@temporalio/worker').Runtime.install({ shutdownSignals: [] });
 }
 
@@ -62,6 +63,7 @@ async function start() {
   });
 
   if (
+    lite ||
     process.env.POSTIZ_SCHEDULER === 'postgres' ||
     process.env.POSTIZ_EMBED_WORKER === 'true'
   ) {
@@ -144,7 +146,10 @@ async function start() {
         () => app.close()
       );
     } else {
-      await app.listen(port);
+      if (lite) {
+        await app.listen(port, '127.0.0.1');
+        require('/app/lite.cjs').frontend();
+      } else await app.listen(port);
     }
 
     // Keep idle connections open longer than the load balancer does (AWS ALB
@@ -161,7 +166,7 @@ async function start() {
     Logger.log(`🚀 Backend is running on: http://localhost:${port}`);
   } catch (e) {
     Logger.error(`Backend failed to start on port ${port}`, e);
-    if (process.env.POSTIZ_LISTEN_FD) process.exit(1);
+    if (lite || process.env.POSTIZ_LISTEN_FD) process.exit(1);
   }
 }
 

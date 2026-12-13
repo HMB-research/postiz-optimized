@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Activity, ActivityMethod } from 'nestjs-temporal-core';
+import { Activity, ActivityMethod } from '@gitroom/nestjs-libraries/temporal/bindings';
 import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 
 // An activity can never change its parameters, so every one takes a single

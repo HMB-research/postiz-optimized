@@ -4,7 +4,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { Provider, Role } from '@prisma/client';
+import { Provider, Role, User } from '@prisma/client';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { UserDetailDto } from '@gitroom/nestjs-libraries/dtos/users/user.details.dto';
 import { EmailNotificationsDto } from '@gitroom/nestjs-libraries/dtos/users/email-notifications.dto';
@@ -104,6 +104,11 @@ export class UsersRepository {
   }
 
   getUserById(id: string) {
+    if (process.env.POSTIZ_SCHEDULER === 'dbos') {
+      const { liteCache } = require('../../../redis/redis.service') as typeof import('../../../redis/redis.service');
+      return liteCache.db.query<User>('SELECT * FROM "User" WHERE id=$1 AND "deletedAt" IS NULL', [id])
+        .then(({ rows }) => rows[0] ?? null);
+    }
     return this._user.model.user.findFirst({
       where: {
         id,

@@ -2,6 +2,7 @@
 
 This community fork packages [Postiz v2.26.4](https://github.com/gitroomhq/postiz-app/releases/tag/v2.26.4) for small self-hosted installations. Choose the official image or build the optimized application from source. See the [changelog](CHANGELOG.md) for measurements and rollout limits.
 
+- **Always-on Lite** — [Run the two-container stack](lean/README.md#postiz-lite) on a fresh database. Postiz and PostgreSQL used 211.8 MiB before the first UI visit and 261.3 MiB at idle afterward. The DBOS workflow adapter needs provider validation.
 - **Intermittent use** — [Enable standby](lean/README.md#standby-for-intermittent-use) to release idle processes. The test stacks used 519 MiB with Temporal or 68 MiB with the experimental PostgreSQL scheduler while asleep. [Compare awake memory and wake-up latency](CHANGELOG.md#2026-12-12--optional-standby-for-intermittent-use).
 - **Source build** — [Build the optimized image](lean/README.md#build-from-source) with Temporal or try the experimental PostgreSQL scheduler on a fresh instance.
 - **New installation** — [Run the four-service stack](lean/README.md#new-installation-only) with Postiz, Redis, Temporal and one PostgreSQL server. Temporal uses PostgreSQL for workflow search.

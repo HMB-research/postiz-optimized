@@ -52,9 +52,10 @@ jobs:
           pnpm run build
           node lean/bundle.cjs
           cargo build --locked --release --manifest-path lean/dispatcher/Cargo.toml
+          cargo build --locked --release --manifest-path lean/gateway/Cargo.toml
 
-      - name: Test provider loading, uploads and the PostgreSQL dispatcher
+      - name: Test providers, uploads, standby and both PostgreSQL schedulers
         env:
           POSTIZ_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/queue_test
           POSTIZ_DISPATCH_BIN: ${{ github.workspace }}/lean/dispatcher/target/release/postiz-dispatch
-        run: node --test lean/tests/*.test.cjs
+        run: node --test --test-concurrency=1 lean/tests/*.test.cjs

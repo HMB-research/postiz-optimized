@@ -13,7 +13,7 @@ import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/po
 import Parser from 'rss-parser';
 import { IntegrationService } from '@gitroom/nestjs-libraries/database/prisma/integrations/integration.service';
 import { makeId } from '@gitroom/nestjs-libraries/services/make.is';
-import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowService } from '@gitroom/nestjs-libraries/temporal/bindings';
 import { TypedSearchAttributes } from '@temporalio/common';
 import {
   organizationId,
@@ -59,7 +59,7 @@ export class AutopostService {
   private storage = UploadFactory.createStorage();
   constructor(
     private _autopostsRepository: AutopostRepository,
-    private _temporalService: TemporalService,
+    private _temporalService: WorkflowService,
     private _integrationService: IntegrationService,
     private _postsService: PostsService,
     private _openaiService: OpenaiService

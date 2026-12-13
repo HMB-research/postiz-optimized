@@ -5,7 +5,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowService } from '@gitroom/nestjs-libraries/temporal/bindings';
 import { spawn, ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { activities } from '@gitroom/orchestrator/activities';
@@ -108,9 +108,9 @@ export class Dispatcher implements OnApplicationBootstrap, OnModuleDestroy {
         return store;
       },
     },
-    { provide: TemporalService, useExisting: JobStore },
+    { provide: WorkflowService, useExisting: JobStore },
     Dispatcher,
   ],
-  exports: [TemporalService],
+  exports: [WorkflowService],
 })
 export class QueueModule {}

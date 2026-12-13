@@ -1,6 +1,6 @@
 import { HttpException, Injectable } from '@nestjs/common';
 import { Integration, Prisma } from '@prisma/client';
-import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowService } from '@gitroom/nestjs-libraries/temporal/bindings';
 import { ApplicationFailure, TypedSearchAttributes } from '@temporalio/common';
 import dayjs from 'dayjs';
 import { uniq } from 'lodash';
@@ -89,7 +89,7 @@ export class AutomationService {
     private _notificationService: NotificationService,
     private _organizationService: OrganizationService,
     private _subscriptionService: SubscriptionService,
-    private _temporalService: TemporalService
+    private _temporalService: WorkflowService
   ) {}
 
   // the platforms that can run automations on this instance

@@ -1,10 +1,10 @@
 import { Global, Injectable, Module, OnModuleInit } from '@nestjs/common';
-import { TemporalService } from 'nestjs-temporal-core';
+import { WorkflowService } from './bindings';
 import { Connection } from '@temporalio/client';
 
 @Injectable()
 export class TemporalRegister implements OnModuleInit {
-  constructor(private _client: TemporalService) {}
+  constructor(private _client: WorkflowService) {}
 
   async onModuleInit(): Promise<void> {
     if (process.env.TEMPORAL_TLS === 'true') {
