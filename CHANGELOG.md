@@ -1,6 +1,6 @@
 # Postiz Optimized changelog
 
-[Compare memory by iteration](README.md#memory-by-iteration) from the upstream deployment through Lite, including standby, light traffic and authenticated MCP.
+[Compare total memory and CPU savings](README.md#resource-savings) across the measured deployments and workloads.
 
 ## Lite CPU usage
 
