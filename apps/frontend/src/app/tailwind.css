@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@config "../../tailwind.config.cjs";
+
+@custom-variant mobile (@media (max-width: 1025px));
+@custom-variant tablet (@media (max-width: 1300px));
+@custom-variant iconBreak (@media (max-width: 1560px));
+@custom-variant maxMedia (@media (max-width: 1400px));
+@custom-variant minCustom (@media (min-height: 800px));
+@custom-variant custom (@media (max-height: 800px));
+@custom-variant xs (@media (max-width: 401px));

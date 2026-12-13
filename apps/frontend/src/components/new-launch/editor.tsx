@@ -32,7 +32,7 @@ import { useExistingData } from '@gitroom/frontend/components/launches/helpers/u
 import { useCopilotAction, useCopilotReadable } from '@copilotkit/react-core';
 import { useDropzone } from 'react-dropzone';
 import { useUppyUploader } from '@gitroom/frontend/components/media/new.uploader';
-import { Dashboard } from '@uppy/react';
+import Dashboard from '@uppy/react/dashboard';
 import Link from '@tiptap/extension-link';
 import {
   useEditor,
@@ -984,7 +984,7 @@ export const Editor: FC<{
                   height={46}
                   uppy={uppy}
                   id={`prog-${num}`}
-                  showProgressDetails={true}
+                  hideProgressDetails={false}
                   hideUploadButton={true}
                   hideRetryButton={true}
                   hidePauseResumeButton={true}

@@ -177,7 +177,7 @@ const CommentComposer: FC<{
         displayName = name;
 
         if (recaptchaSiteKey) {
-          const token = await loadRecaptchaToken(recaptchaSiteKey).catch(() => {
+          const token = await loadRecaptchaToken(recaptchaSiteKey).catch((): null => {
             toast.show(
               t('preview_comment_failed', 'Could not post the comment'),
               'warning'

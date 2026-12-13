@@ -13,12 +13,13 @@ import {
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 //@ts-ignore
 import mime from 'mime';
-import TelegramBot from 'node-telegram-bot-api';
+import { Api, fromPath } from 'node-telegram-bot-api/node';
 import { Integration } from '@prisma/client';
 import striptags from 'striptags';
 import { toDataURL } from 'qrcode';
 
-const telegramBot = new TelegramBot(process.env.TELEGRAM_TOKEN!);
+let api: Api | undefined;
+const telegramBot = () => (api ??= new Api(process.env.TELEGRAM_TOKEN!));
 // Added to support local storage posting
 const frontendURL = process.env.FRONTEND_URL || 'http://localhost:5000';
 const mediaStorage = process.env.STORAGE_PROVIDER || 'local';
@@ -69,16 +70,15 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     }
     await ioRedis.del(pairKey);
 
-    const chat = await telegramBot.getChat(pairedChatId);
+    const chat = await telegramBot().getChat({ chat_id: pairedChatId });
 
-    console.log(JSON.stringify(chat));
     if (!chat?.id) {
       return 'No chat found';
     }
 
     const photo = !chat?.photo?.big_file_id
       ? ''
-      : await telegramBot.getFileLink(chat.photo.big_file_id);
+      : `https://api.telegram.org/file/bot${process.env.TELEGRAM_TOKEN}/${(await telegramBot().getFile({ file_id: chat.photo.big_file_id })).file_path}`;
 
     // Modified id to work with chat.username (public groups/channels) or chat.id (private groups/channels) when chat.username is not available
     return {
@@ -93,7 +93,7 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
   }
 
   async getBotLinks() {
-    const { username } = await telegramBot.getMe();
+    const { username } = await telegramBot().getMe();
     const channel = `https://t.me/${username}?startchannel&admin=post_messages+delete_messages`;
     const group = `https://t.me/${username}?startgroup&admin=delete_messages`;
     return {
@@ -105,10 +105,15 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
   async getBotId(query: { id?: number; word: string }) {
     // Added allowed_updates Ensure only necessary updates are fetched
-    const res = await telegramBot.getUpdates({
+    const updates = await telegramBot().getUpdates({
       ...(query.id ? { offset: query.id } : {}),
       allowed_updates: ['message', 'channel_post'],
     });
+    const res = updates.map((update) => ({
+      update_id: update.update_id,
+      message: 'message' in update ? update.message : undefined,
+      channel_post: 'channel_post' in update ? update.channel_post : undefined,
+    }));
     //message.text is for groups, channel_post.text is for channels
     const match = res.find(
       (p) =>
@@ -149,7 +154,7 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
         3600
       );
       //get the numberic ID of the bot
-      const botId = (await telegramBot.getMe()).id;
+      const botId = (await telegramBot().getMe()).id;
       // check if the bot is an admin in the chat
       const isAdmin = await this.botIsAdmin(chatId, botId);
       // get the messageId of the message that triggered the connection
@@ -158,21 +163,27 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
       if (!isAdmin) {
         // alternatively you can replace this with a console.log if you do not want to inform the user of the bot's admin status
-        telegramBot.sendMessage(
-          chatId,
-          "Connection Successful. I don't have admin privileges to delete these messages, please go ahead and remove them yourself."
-        );
+        telegramBot().sendMessage({
+          chat_id: chatId,
+          text: "Connection Successful. I don't have admin privileges to delete these messages, please go ahead and remove them yourself.",
+        });
       } else {
         // Delete the message that triggered the connection
-        await telegramBot.deleteMessage(chatId, connectMessageId);
+        await telegramBot().deleteMessage({
+          chat_id: chatId,
+          message_id: connectMessageId,
+        });
         // Send success message to the chat
-        const successMessage = await telegramBot.sendMessage(
-          chatId,
-          'Connection Successful. Message will be deleted in 10 seconds.'
-        );
+        const successMessage = await telegramBot().sendMessage({
+          chat_id: chatId,
+          text: 'Connection Successful. Message will be deleted in 10 seconds.',
+        });
         // Delete the success message after 10 seconds
         setTimeout(async () => {
-          await telegramBot.deleteMessage(chatId, successMessage.message_id);
+          await telegramBot().deleteMessage({
+            chat_id: chatId,
+            message_id: successMessage.message_id,
+          });
           console.log('Success message deleted.');
         }, 10000);
       }
@@ -182,45 +193,45 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     return chatId
       ? { chatId }
       : res.length > 0
-      ? {
-          lastChatId: res[res.length - 1].update_id + 1,
-        }
-      : {};
+        ? {
+            lastChatId: res[res.length - 1].update_id + 1,
+          }
+        : {};
   }
 
-  private processMedia(mediaFiles: PostDetails['media']) {
-    return (mediaFiles || []).map((media) => {
-      let mediaUrl = media.path;
-      if (mediaStorage === 'local' && mediaUrl.startsWith(frontendURL)) {
-        mediaUrl = mediaUrl.replace(frontendURL, '');
-      }
-      // node-telegram-bot-api uploads any existing local path it is given, so
-      // everything that isn't a url has to be a file of the upload directory
-      if (mediaUrl.indexOf('http') !== 0) {
-        mediaUrl = this.localMediaPath(mediaUrl, 'telegram-error');
-      }
-      //get mime type to pass contentType to telegram api.
-      //some photos and videos might not pass telegram api restrictions, so they are sent as documents instead of returning errors
-      const mimeType = mime.getType(mediaUrl); // Detect MIME type
-      let mediaType: 'photo' | 'video' | 'document';
+  private async processMedia(mediaFiles: PostDetails['media']) {
+    return Promise.all(
+      (mediaFiles || []).map(async (media) => {
+        let mediaUrl = media.path;
+        if (mediaStorage === 'local' && mediaUrl.startsWith(frontendURL)) {
+          mediaUrl = mediaUrl.replace(frontendURL, '');
+        }
+        // Resolve local files inside the upload directory before opening them.
+        if (mediaUrl.indexOf('http') !== 0) {
+          mediaUrl = this.localMediaPath(mediaUrl, 'telegram-error');
+        }
+        //get mime type to pass contentType to telegram api.
+        //some photos and videos might not pass telegram api restrictions, so they are sent as documents instead of returning errors
+        const mimeType = mime.getType(mediaUrl); // Detect MIME type
+        let mediaType: 'photo' | 'video' | 'document';
 
-      if (mimeType?.startsWith('image/')) {
-        mediaType = 'photo';
-      } else if (mimeType?.startsWith('video/')) {
-        mediaType = 'video';
-      } else {
-        mediaType = 'document';
-      }
+        if (mimeType?.startsWith('image/')) {
+          mediaType = 'photo';
+        } else if (mimeType?.startsWith('video/')) {
+          mediaType = 'video';
+        } else {
+          mediaType = 'document';
+        }
 
-      return {
-        type: mediaType,
-        media: mediaUrl,
-        fileOptions: {
-          filename: media.path.split('/').pop(),
-          contentType: mimeType || 'application/octet-stream',
-        },
-      };
-    });
+        const file = mediaUrl.startsWith('http')
+          ? mediaUrl
+          : await fromPath(mediaUrl, {
+              filename: media.path.split('/').pop(),
+              contentType: mimeType || 'application/octet-stream',
+            });
+        return { type: mediaType, media: file };
+      })
+    );
   }
 
   private async sendMessage(
@@ -270,13 +281,17 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       .replace(/<p>(.*?)<\/p>/g, '$1\n')
       .replace(/<br[^>]*>/gi, '\n');
 
-    const processedMedia = this.processMedia(mediaFiles);
+    const processedMedia = await this.processMedia(mediaFiles);
 
     // if there's no media, bot sends a text message only
     if (processedMedia.length === 0) {
-      const response = await telegramBot.sendMessage(accessToken, text, {
+      const response = await telegramBot().sendMessage({
+        chat_id: accessToken,
+        text,
         parse_mode: 'HTML',
-        ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
+        ...(replyToMessageId
+          ? { reply_parameters: { message_id: replyToMessageId } }
+          : {}),
       });
       messageId = response.message_id;
     }
@@ -286,29 +301,28 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       const options = {
         caption: text,
         parse_mode: 'HTML' as const,
-        ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
+        ...(replyToMessageId
+          ? { reply_parameters: { message_id: replyToMessageId } }
+          : {}),
       };
       const response =
         media.type === 'video'
-          ? await telegramBot.sendVideo(
-              accessToken,
-              media.media,
-              options,
-              media.fileOptions
-            )
+          ? await telegramBot().sendVideo({
+              chat_id: accessToken,
+              video: media.media,
+              ...options,
+            })
           : media.type === 'photo'
-          ? await telegramBot.sendPhoto(
-              accessToken,
-              media.media,
-              options,
-              media.fileOptions
-            )
-          : await telegramBot.sendDocument(
-              accessToken,
-              media.media,
-              options,
-              media.fileOptions
-            );
+            ? await telegramBot().sendPhoto({
+                chat_id: accessToken,
+                photo: media.media,
+                ...options,
+              })
+            : await telegramBot().sendDocument({
+                chat_id: accessToken,
+                document: media.media,
+                ...options,
+              });
       messageId = response.message_id;
     }
     // if there are multiple media, bot sends them as a media group - max 10 media per group - with the text as a caption (if there are more than 1 group, the caption will only be sent with the first group)
@@ -322,15 +336,13 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
           parse_mode: 'HTML',
         }));
 
-        const response = await telegramBot.sendMediaGroup(
-          accessToken,
-          mediaGroup as any[],
-          {
-            ...(replyToMessageId && i === 0
-              ? { reply_to_message_id: replyToMessageId }
-              : {}),
-          }
-        );
+        const response = await telegramBot().sendMediaGroup({
+          chat_id: accessToken,
+          media: mediaGroup as any[],
+          ...(replyToMessageId && i === 0
+            ? { reply_parameters: { message_id: replyToMessageId } }
+            : {}),
+        });
         if (i === 0) {
           messageId = response[0].message_id;
         }
@@ -378,7 +390,11 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     const [commentPost] = postDetails;
     const replyToId = Number(lastCommentId || postId);
 
-    const messageId = await this.sendMessage(accessToken, commentPost, replyToId);
+    const messageId = await this.sendMessage(
+      accessToken,
+      commentPost,
+      replyToId
+    );
 
     if (messageId) {
       return [
@@ -396,7 +412,7 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
     return [];
   }
   // chunkMedia is used to split media into groups of "size". 10 is used here because telegram api allows a maximum of 10 media per group
-  private chunkMedia(media: { type: string; media: string }[], size: number) {
+  private chunkMedia<T>(media: T[], size: number) {
     const result = [];
     for (let i = 0; i < media.length; i += size) {
       result.push(media.slice(i, i + size));
@@ -406,13 +422,19 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
 
   async botIsAdmin(chatId: number, botId: number): Promise<boolean> {
     try {
-      const chatMember = await telegramBot.getChatMember(chatId, botId);
+      const chatMember = await telegramBot().getChatMember({
+        chat_id: chatId,
+        user_id: botId,
+      });
 
       if (
         chatMember.status === 'administrator' ||
         chatMember.status === 'creator'
       ) {
-        const permissions = chatMember.can_delete_messages;
+        const permissions =
+          chatMember.status === 'creator' ||
+          ('can_delete_messages' in chatMember &&
+            chatMember.can_delete_messages);
         return !!permissions; // Return true if bot can delete messages
       }
 

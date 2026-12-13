@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
     "rootDir": ".",
+    "ignoreDeprecations": "6.0",
+    "types": ["node", "jest"],
     "sourceMap": true,
     "declaration": false,
     "moduleResolution": "node",
@@ -14,7 +16,7 @@
     "importHelpers": true,
     "target": "es2015",
     "module": "esnext",
-    "lib": ["es2020", "dom"],
+    "lib": ["es2022", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
@@ -25,6 +27,8 @@
     "noFallthroughCasesInSwitch": true,
     "strict": true,
     "paths": {
+      "@atproto/api": ["node_modules/@atproto/api/dist/index.d.ts"],
+      "node-telegram-bot-api/node": ["node_modules/node-telegram-bot-api/dist/node/index.d.ts"],
       "@langchain/langgraph/prebuilt": ["node_modules/@langchain/langgraph/dist/prebuilt/index.d.ts"],
       "@gitroom/backend/*": ["apps/backend/src/*"],
       "@gitroom/frontend/*": ["apps/frontend/src/*"],

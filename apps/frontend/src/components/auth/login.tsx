@@ -16,12 +16,7 @@ import { useVariables } from '@gitroom/react/helpers/variable.context';
 import { FarcasterProvider } from '@gitroom/frontend/components/auth/providers/farcaster.provider';
 import WalletProvider from '@gitroom/frontend/components/auth/providers/wallet.provider';
 import { useT } from '@gitroom/react/translation/get.transation.service.client';
-type Inputs = {
-  email: string;
-  password: string;
-  providerToken: '';
-  provider: 'LOCAL';
-};
+type Inputs = LoginUserDto;
 export function Login() {
   const t = useT();
   const [loading, setLoading] = useState(false);

@@ -1,7 +1,10 @@
 import { FC, useCallback, useState } from 'react';
 import dayjs from 'dayjs';
 import clsx from 'clsx';
-import { Calendar, TimeInput } from '@mantine/dates';
+import { DatePicker as Calendar, TimePicker } from '@mantine/dates';
+import { MantineProvider } from '@mantine/core';
+import '@mantine/core/styles.layer.css';
+import '@mantine/dates/styles.layer.css';
 import { useClickOutside } from '@mantine/hooks';
 import { Button } from '@gitroom/react/form/button';
 import { isUSCitizen } from './isuscitizen.utils';
@@ -66,25 +69,21 @@ export const DatePickerPanel: FC<{
   date: dayjs.Dayjs;
   onChange: (day: dayjs.Dayjs) => void;
   sheet?: boolean;
-}> = (props) => {
+}> = (props) => (
+  <MantineProvider withGlobalClasses={false}>
+    <PickerControls {...props} />
+  </MantineProvider>
+);
+
+const PickerControls: typeof DatePickerPanel = (props) => {
   const { date, onChange, sheet } = props;
   const t = useT();
   const [month, setMonth] = useState(toPickerDate(date));
 
-  // the pickers give machine-local dates, so their wall clock is read with
-  // plain dayjs and then placed in the user's timezone
-  const changeDate = useCallback(
-    (type: 'date' | 'time') => (day: Date) => {
-      onChange(
-        newDayjs(
-          type === 'time'
-            ? date.format('YYYY-MM-DD') + ' ' + dayjs(day).format('HH:mm:ss')
-            : dayjs(day).format('YYYY-MM-DD') + ' ' + date.format('HH:mm:ss')
-        )
-      );
-    },
-    [date]
-  );
+  // Mantine returns wall-clock strings in the selected calendar.
+  const changeDate = (day: string | null) => {
+    if (day) onChange(newDayjs(day + ' ' + date.format('HH:mm:ss')));
+  };
 
   const changeTime = useCallback(
     (hour: number, minute: number) => {
@@ -141,33 +140,32 @@ export const DatePickerPanel: FC<{
             </div>
           </div>
           <Calendar
-            fullWidth={true}
+            w="100%"
             locale={dayjs.locale()}
-            month={month}
-            onMonthChange={setMonth}
+            date={dayjs(month).format('YYYY-MM-DD')}
+            onDateChange={(day) => setMonth(dayjs(day).toDate())}
             onChange={(day) => {
-              setMonth(day);
-              changeDate('date')(day);
+              if (day) setMonth(dayjs(day).toDate());
+              changeDate(day);
             }}
-            value={toPickerDate(date)}
-            dayClassName={(day, modifiers) =>
-              clsx(
+            value={date.format('YYYY-MM-DD')}
+            getDayProps={(day) => ({
+              className: clsx(
                 '!w-full !max-w-[40px] !h-[40px] !leading-[40px] !rounded-[8px] !text-[14px]',
-                modifiers.selected
+                day === date.format('YYYY-MM-DD')
                   ? '!bg-boxFocused !text-textItemFocused !font-[600] !outline-none'
-                  : modifiers.outside
-                  ? '!text-newTextColor/20 !font-[400]'
-                  : dayjs(day).isSame(toPickerDate(newDayjs()), 'day')
-                  ? '!text-[#FC69FF] !font-[600]'
-                  : '!text-textItemBlur !font-[400]'
-              )
-            }
+                  : !dayjs(day).isSame(month, 'month')
+                    ? '!text-newTextColor/20 !font-[400]'
+                    : dayjs(day).isSame(toPickerDate(newDayjs()), 'day')
+                      ? '!text-[#FC69FF] !font-[600]'
+                      : '!text-textItemBlur !font-[400]'
+              ),
+            })}
             classNames={{
               calendarHeader: '!hidden',
-              cell: '!py-[4px] !border-t-0 text-center',
+              monthCell: '!py-[4px] !border-t-0 text-center',
               day: 'hover:bg-boxHover',
               weekday: '!text-[15px] !font-[600] !text-textItemBlur',
-              weekdayCell: '!pb-[4px] !h-[39px]',
             }}
           />
         </div>
@@ -236,36 +234,38 @@ export const DatePickerPanel: FC<{
   return (
     <>
       <Calendar
-        onChange={changeDate('date')}
-        value={toPickerDate(date)}
-        dayClassName={(date, modifiers) => {
-          if (modifiers.weekend) {
-            return '!text-customColor28';
-          }
-          if (modifiers.outside) {
-            return '!text-gray';
-          }
-          if (modifiers.selected) {
-            return '!text-white !bg-seventh !outline-none';
-          }
-          return '!text-textColor';
-        }}
+        onChange={changeDate}
+        value={date.format('YYYY-MM-DD')}
+        date={dayjs(month).format('YYYY-MM-DD')}
+        onDateChange={(day) => setMonth(dayjs(day).toDate())}
+        getDayProps={(day) => ({
+          className:
+            day === date.format('YYYY-MM-DD')
+              ? '!text-white !bg-seventh !outline-none'
+              : !dayjs(day).isSame(month, 'month')
+                ? '!text-gray'
+                : [0, 6].includes(dayjs(day).day())
+                  ? '!text-customColor28'
+                  : '!text-textColor',
+        })}
         classNames={{
           day: 'hover:bg-seventh',
           calendarHeaderControl: 'text-textColor hover:bg-third',
           calendarHeaderLevel: 'text-textColor hover:bg-third', // cell: 'child:!text-textColor'
         }}
       />
-      <TimeInput
-        onChange={changeDate('time')}
-        format={isUSCitizen() ? '12' : '24'}
+      <TimePicker
+        onChange={(time) => {
+          if (time) onChange(newDayjs(date.format('YYYY-MM-DD') + ' ' + time));
+        }}
+        format={isUSCitizen() ? '12h' : '24h'}
         label="Pick time"
         classNames={{
           label: 'text-textColor py-[12px]',
           input:
             'bg-sixth h-[40px] border border-tableBorder text-textColor rounded-[4px] outline-none',
         }}
-        defaultValue={toPickerDate(date)}
+        defaultValue={date.format('HH:mm')}
       />
     </>
   );

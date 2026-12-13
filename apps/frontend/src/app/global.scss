@@ -1,11 +1,9 @@
 @use './colors.scss';
 @use './polonto.css';
-@use '@uppy/core/dist/style.css' as uppyCore;
-@use '@uppy/dashboard/dist/style.css' as uppyDashboard;
+@use '@uppy/core/css/style.css' as uppyCore;
+@use '@uppy/dashboard/css/style.css' as uppyDashboard;
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@reference "./tailwind.css";
 
 @keyframes spin {
   to { transform: rotate(360deg); }
@@ -74,24 +72,24 @@ body * {
 }
 
 .swal2-modal {
-  @apply bg-primary #{!important};
+  @apply bg-primary!;
   @apply border-b-[2px] border-b-sixth;
 }
 
 .swal2-modal * {
-  @apply text-textColor #{!important};
+  @apply text-textColor!;
 }
 
 .swal2-icon {
-  @apply text-textColor bg-primary #{!important};
+  @apply text-textColor! bg-primary!;
 }
 
 .swal2-cancel {
-  @apply text-white #{!important};
+  @apply text-white!;
 }
 .swal2-confirm {
-  @apply bg-customColor50 #{!important};
-  @apply text-white #{!important};
+  @apply bg-customColor50!;
+  @apply text-white!;
 }
 
 .w-md-editor-text {
@@ -99,7 +97,8 @@ body * {
 }
 
 .react-tags {
-  @apply border border-newTableBorder placeholder-textColor;
+  @apply border border-newTableBorder;
+  &::placeholder { @apply text-textColor; }
   position: relative;
   padding-left: 16px;
   font-size: 14px;
@@ -116,7 +115,7 @@ body * {
 }
 
 .react-tags input {
-  @apply placeholder-textColor;
+  &::placeholder { @apply text-textColor; }
   font-size: 14px;
 }
 
@@ -278,7 +277,7 @@ body * {
 /*    display: none;*/
 /*}*/
 .w-md-editor {
-  @apply bg-input #{!important};
+  @apply bg-input!;
   border: 0 !important;
   box-shadow: none !important;
   border-radius: 8px !important;
@@ -287,7 +286,7 @@ body * {
 }
 
 .w-md-editor-toolbar {
-  @apply bg-input border-fifth #{!important};
+  @apply bg-input! border-fifth!;
   height: 40px !important;
   min-height: 40px !important;
   padding: 0 8px !important;
@@ -334,7 +333,7 @@ body * {
 //}
 
 //.copilotKitWindow {
-//  @apply bg-customColor3 #{!important};
+//  @apply bg-customColor3!;
 //}
 
 //.copilotKitButtonIconOpen svg {

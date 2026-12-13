@@ -23,7 +23,7 @@ import {
 import { STRIPE_PROVIDER } from '@gitroom/nestjs-libraries/services/payment/payment.providers';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || 'sk_nothing', {
-  apiVersion: '2026-02-25.clover',
+  apiVersion: '2026-11-18.endive',
 });
 
 @PaymentProvider({ provider: STRIPE_PROVIDER })
@@ -1456,7 +1456,7 @@ export class StripeService extends PaymentProviderAbstract {
           billing_cycle_anchor: dayjs(paidAt * 1000)
             .add(
               item.price.recurring!.interval_count,
-              item.price.recurring!.interval
+              item.price.recurring!.interval as dayjs.ManipulateType
             )
             .unix(),
           proration_behavior: 'none',

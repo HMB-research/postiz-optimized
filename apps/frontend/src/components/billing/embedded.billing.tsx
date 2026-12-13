@@ -6,7 +6,7 @@ import { FC, useEffect, useState } from 'react';
 import {
   PaymentElement,
   BillingAddressElement,
-  CheckoutProvider,
+  CheckoutFormProvider,
   useCheckout,
 } from '@stripe/react-stripe-js/checkout';
 import { modeEmitter } from '@gitroom/frontend/components/layout/mode.component';
@@ -56,28 +56,15 @@ export const EmbeddedBilling: FC<{
 
   return (
     <div className="flex flex-col w-full pt-[48px] billing-form flex-1 tablet:pt-0">
-      <CheckoutProvider
+      <CheckoutFormProvider
         stripe={stripe}
         options={{
           clientSecret: secret,
-          elementsOptions: {
-            appearance: {
-              variables: {
-                colorText: mode === 'dark' ? '#ffffff' : '#0e0e0e',
-                borderRadius: '8px',
-                colorBackground: mode === 'dark' ? '#1E1E1E' : '#FFFFFF',
-              },
-              rules: {
-                '.Label': {
-                  fontSize: '14px',
-                  fontWeight: '600',
-                  marginBottom: '8px',
-                },
-                '.Input': {
-                  height: '44px',
-                  backgroundColor: mode === 'dark' ? '#1E1E1E' : '#FFFFFF',
-                },
-              },
+          appearance: {
+            variables: {
+              colorText: mode === 'dark' ? '#ffffff' : '#0e0e0e',
+              borderRadius: '8px',
+              colorBackground: mode === 'dark' ? '#1E1E1E' : '#FFFFFF',
             },
           },
         }}
@@ -87,7 +74,7 @@ export const EmbeddedBilling: FC<{
           autoApplyCoupon={autoApplyCoupon}
           onSubmit={onSubmit}
         />
-      </CheckoutProvider>
+      </CheckoutFormProvider>
     </div>
   );
 };

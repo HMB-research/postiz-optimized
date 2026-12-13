@@ -35,7 +35,7 @@ import { MediaComponentInner } from '@gitroom/frontend/components/launches/helpe
 import { AiVideo } from '@gitroom/frontend/components/launches/ai.video';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { ThirdPartyMediaLibrary } from '@gitroom/frontend/components/third-parties/third-party.media-library';
-import { Dashboard } from '@uppy/react';
+import Dashboard from '@uppy/react/dashboard';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -533,7 +533,7 @@ export const MediaBox: FC<{
               height={46}
               uppy={uppy}
               id={`uploader`}
-              showProgressDetails={true}
+              hideProgressDetails={false}
               hideUploadButton={true}
               hideRetryButton={true}
               hidePauseResumeButton={true}

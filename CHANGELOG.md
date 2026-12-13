@@ -1,5 +1,26 @@
 # Postiz Optimized changelog
 
+## 2026-12-12 · Dependency refresh
+
+- Checked all 230 direct application and development packages against npm. 228 match the latest tags. TypeScript 6.0.3 supplies the compiler API required by Nest CLI 12. TypeScript 7.0.2 failed the backend build. Prisma CLI 7.10.1 matches the stable client and PostgreSQL adapter. The CLI's latest tag was 8.0.0-rc.43.
+- Updated pnpm to 12.29.0, moved overrides and dependency script policy into pnpm-workspace.yaml and refreshed the lockfile. Only exact releases selected on December 12 have an exception to pnpm's 24-hour minimum release age. The Node runtime stays on the project's 22.23.4. The SDK's node-fetch was already current. Removed seven redundant type packages.
+- Migrated Prisma to the PostgreSQL driver adapter, Next.js to 16.5.1, React to 19.3.1, Nest to 12, Tailwind to 4, Uppy to 6 and Mantine to 9. Updated Telegram, Stripe, Sentry and MCP integrations. The agent command now expects an organization ID and research topic.
+- Updated GitHub Actions and added PostgreSQL, Rust and application regression tests to the build. The optional Chrome publication workflow now requires CHROME_PUBLISHER_ID. Hosted Plausible tracking requires PLAUSIBLE_SCRIPT_URL. Verify Stripe API version 2026-11-18.endive, checkout, Telegram media, the date picker and authenticated AI workflows in staging before rollout.
+- Both lockfiles were audited with pnpm 12.29.0 on the same day. Findings fell from 59 to 33. Critical findings fell from one to zero, high from three to two, moderate from 45 to 25 and low from ten to six. The remaining high advisories concern transitive [Zod 3](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) and [decode-uri-component 0.2.2](https://github.com/advisories/GHSA-qr28-fpjm-wq7f). Forcing incompatible major versions throughout the graph could break consumers. pnpm also reports peer range mismatches for 12 package names.
+
+### Measured impact of the dependency update
+
+The production image shrank from 5.55 GB to 5.45 GB locally. **Idle memory increased** in both configurations. The table compares source builds before and after the dependency update using the [same test procedure](lean/README.md#source-build-measurements). Links open the per-service samples.
+
+| Whole project | Before | Updated | Change |
+| --- | ---: | ---: | ---: |
+| Temporal after readiness | 892.5 MiB | [946.2 MiB](lean/benchmarks/dependencies-temporal.csv) | +6.0% |
+| PostgreSQL after readiness | 439.8 MiB | [505.0 MiB](lean/benchmarks/dependencies-postgres.csv) | +14.8% |
+| Temporal after first use | 1,032.1 MiB | [1,052.9 MiB](lean/benchmarks/dependencies-warm-temporal.csv) | +2.0% |
+| PostgreSQL after first use | 566.5 MiB | [601.7 MiB](lean/benchmarks/dependencies-warm-postgres.csv) | +6.2% |
+
+Relative to the original 2,440.3 MiB upstream measurement, the updated source deployments used about 61% and 79% less memory after readiness. These comparisons span different application revisions and deployment layouts. Each median covers five samples on one shared host with cron enabled, no connected channels and no publishing workload. They are unsuitable for sizing peak usage or estimating throughput.
+
 ## 2026-12-12 · Source builds and optional PostgreSQL scheduling
 
 - Merged upstream through [9e77f126](https://github.com/gitroomhq/postiz-app/commit/9e77f126677cbd5cb103d6a006382fcc11a373f2).

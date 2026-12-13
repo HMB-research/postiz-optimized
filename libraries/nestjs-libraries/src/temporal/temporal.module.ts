@@ -83,7 +83,7 @@ export const getTemporalModule = (
                     // or a minute of event-loop lag eats most of the margin.
                     // Sending every 15s keeps the recorded heartbeat fresh even
                     // when individual sends fail or fire late.
-                    maxHeartbeatThrottleInterval: '15s',
+                    maxHeartbeatThrottleInterval: 15000,
                   },
                 };
               }),
