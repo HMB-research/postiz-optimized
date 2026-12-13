@@ -43,6 +43,17 @@ Standby releases idle processes and adds [wake-up latency](lean/benchmarks/stand
 
 Each value is the median of five whole-project Docker samples taken about ten seconds apart. Changes use unrounded medians. CPU uses one logical core as 100%. The tests had no connected channels and exclude build peaks, media processing and live publishing. See the [changelog](CHANGELOG.md) for individual runs and trade-offs.
 
+## Lite CPU by workload
+
+The [queue update](CHANGELOG.md#lite-cpu-usage) keeps the API online and pauses empty queue checks between jobs. These are median CPU totals for both containers on the standard Lite stack, with 100% equal to one core.
+
+| Workload | Previous Lite | With queue notifications | Reduction |
+| --- | ---: | ---: | ---: |
+| Idle after opening the UI | 2.10% | 0.75% | 64.2% |
+| Light traffic | 2.53% | 1.08% | 57.2% |
+
+Each [sample](lean/benchmarks/lite-cpu-samples.csv) covers ten seconds of CPU time. The earlier memory tables use point-in-time CPU readings. A missed notification can add up to five seconds before the next queue check.
+
 ## Upstream project
 
 <p align="center">

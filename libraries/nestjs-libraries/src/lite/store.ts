@@ -3,6 +3,7 @@ import { Client, Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { HistoryCipher } from '../queue/cipher';
 import type { Options } from '../queue/store';
+import { LiteDispatch } from './dispatch';
 import { execute, Task } from './runtime';
 
 const active = ['PENDING', 'ENQUEUED', 'DELAYED'];
@@ -15,6 +16,7 @@ export class LiteStore {
   readonly cipher: HistoryCipher;
   private owner: Client;
   private workflows: Record<string, Task>;
+  private dispatch: LiteDispatch;
   private cleanup?: NodeJS.Timeout;
   constructor(
     readonly db: Pool,
@@ -55,6 +57,8 @@ export class LiteStore {
       applicationVersion: version,
       systemDatabaseUrl: this.url,
       systemDatabasePoolSize: 5,
+      // Lite uses SQL messages for signals, not DBOS streams or events.
+      notificationCoalesceMs: 250,
       enableOTLP: false,
       logLevel: 'warn',
     });
@@ -74,7 +78,10 @@ export class LiteStore {
       );
     }
     await DBOS.launch();
-    await DBOS.registerQueue(queue, { minPollingIntervalMs: 500 });
+    // A resumed queue waits one interval before its first claim.
+    await DBOS.registerQueue(queue, { minPollingIntervalMs: 250 });
+    this.dispatch = new LiteDispatch(this.owner);
+    await this.dispatch.start();
     this.cleanup = setInterval(
       () =>
         this.prune().catch((err) =>
@@ -86,6 +93,7 @@ export class LiteStore {
 
   async close() {
     clearInterval(this.cleanup);
+    await this.dispatch?.close();
     await DBOS.shutdown({ workflowCompletionTimeoutMS: 1000 });
     await this.owner.end();
   }

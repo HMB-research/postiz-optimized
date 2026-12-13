@@ -2,6 +2,25 @@
 
 [Compare memory by iteration](README.md#memory-by-iteration) from the upstream deployment through Lite, including standby, light traffic and authenticated MCP.
 
+## Lite CPU usage
+
+Lite pauses DBOS queue dispatch when the queue is empty. PostgreSQL wakes it when an immediate job arrives or a delayed job becomes ready. Running workflows, the API and deadline checks stay online. A five-second check recovers missed notifications. The stream and event flush interval changed from 10 ms to 250 ms. Lite uses SQL messages for its workflow signals.
+
+| Test | Median CPU before → after | Median reduction | Mean CPU before → after | Median RAM before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Standard Lite · idle | 2.10% → 0.75% | 64.2% | 2.10% → 0.75% | 263.1 → 237.2 MiB |
+| Standard Lite · light traffic | 2.53% → 1.08% | 57.2% | 2.62% → 2.05% | 279.8 → 251.6 MiB |
+| SQL statistics enabled · idle | 2.09% → 0.86% | 58.5% | 2.08% → 0.81% | 270.3 → 300.8 MiB |
+| SQL statistics enabled · light traffic | 2.19% → 1.16% | 47.2% | 2.23% → 2.08% | 287.1 → 315.5 MiB |
+
+[Raw samples](lean/benchmarks/lite-cpu-samples.csv) cover two pairs of fresh deployments. Each pair compared a44dfa6c (`control`) with the new build (`quiet`) on the same host with cron enabled and no connected channels. Each phase covers six ten-second intervals. CPU includes Postiz and PostgreSQL, with 100% equal to one logical core. We measured CPU time from Linux cgroup counters over each full interval. Earlier tables use Docker snapshots. One traffic interval on the new build reached 6.93% with standard settings and one reached 7.09% with SQL statistics enabled, so the table includes means as well as medians. Memory varied across starts. These runs show no consistent memory saving.
+
+With pg_stat_statements enabled, the application role executed 1,099 SQL statements before and 322 after in about a minute of idle time, down 70.7%. The new build made 12 fallback queue checks. DBOS continued promoting delayed jobs and checking timeouts. Active queues poll every 250 ms, compared with 500 ms previously, so a continuously busy queue may incur more polling overhead.
+
+[HTTP timings](lean/benchmarks/lite-cpu-http.csv) across both runs gave median auth page times of 17.6 ms before and 19.6 ms after. Registration status took 2.1 ms and 2.3 ms respectively. [Dispatch timings](lean/benchmarks/lite-cpu-dispatch.csv) measure time to the first mock post lookup from enqueue or the scheduled deadline. Across six trials per mode, the immediate median moved from 292.5 to 279.5 ms and the scheduled median from 813.5 to 872 ms. No lookup started early. These small samples cannot establish a latency guarantee.
+
+All 32 local tests passed, including wake-up during shutdown of the queue loop, missed notifications and retry after a failed resume. The production image retained both maintenance run IDs across a restart and completed local login, media and authenticated MCP checks. A separate 500-post backlog remained delayed with zero per-workflow status or notification polls in 30 seconds. No live posts were sent.
+
 ## 2026-12-12 · Load optional services on demand
 
 Listing integrations now skips the Google API catalog. YouTube and Google Business Profile use the relevant API modules. MCP discovery, preflight and rejected credentials skip Mastra initialization. The first authenticated MCP request initializes the servers, and concurrent requests share that work. The backend loads Sentry when a DSN is configured. Stripe, Neynar and SMTP clients initialize on first use.
