@@ -17,6 +17,16 @@ export class Dispatcher implements OnApplicationBootstrap, OnModuleDestroy {
   private child?: ChildProcessWithoutNullStreams;
   private closing = false;
   private active?: Promise<void>;
+  private lastActivity = Date.now();
+
+  // Quiesce before Nest starts destroying the activity providers. Any run
+  // received after this fence stays due in SQL for the next process.
+  beginStandby(idleMs: number) {
+    if (this.closing || this.active || Date.now() - this.lastActivity < idleMs)
+      return false;
+    this.closing = true;
+    return true;
+  }
   private readonly tasks = new Map<string, (...args: any[]) => Promise<any>>();
 
   constructor(private store: JobStore, private modules: ModuleRef) {}
@@ -52,6 +62,8 @@ export class Dispatcher implements OnApplicationBootstrap, OnModuleDestroy {
         }
         this.active = this.dispatch(run, workflows)
           .then(() => {
+            this.active = undefined;
+            this.lastActivity = Date.now();
             if (!this.closing) child.stdin.write(run + '\n');
           })
           .catch((error) => {

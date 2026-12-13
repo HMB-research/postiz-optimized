@@ -232,3 +232,47 @@ test('cancelled parents cannot enqueue children and replay does not replace them
   assert.equal(await store.start('child', late, run), undefined);
   await assert.rejects(store.lookup(late.workflowId), /not found/);
 });
+
+test(
+  'standby supervisor restarts the backend before a database deadline without HTTP traffic',
+  {
+    skip: !process.env.POSTIZ_DISPATCH_BIN,
+    timeout: 15000,
+  },
+  async (t) => {
+    const { spawn } = require('node:child_process');
+    const { createInterface } = require('node:readline');
+    await store.db.query('TRUNCATE postiz_queue.jobs');
+    const job = randomUUID();
+    await store.start('processMediaWorkflow', { workflowId: job });
+    const scheduled = await store.db.query(
+      "UPDATE postiz_queue.jobs SET due=now()+interval '13 seconds' WHERE id=$1 RETURNING due",
+      [job]
+    );
+    const script =
+      "console.log('started'); setTimeout(() => process.exit(75), 100)";
+    const parent = spawn(
+      process.env.POSTIZ_DISPATCH_BIN,
+      ['standby', '0', process.execPath, '-e', script],
+      {
+        detached: true,
+        env: { PATH: process.env.PATH, QUEUE_DATABASE_URL: url },
+      }
+    );
+    t.after(() => {
+      if (parent.exitCode === null) process.kill(-parent.pid, 'SIGTERM');
+    });
+    const lines = createInterface({ input: parent.stdout })[
+      Symbol.asyncIterator
+    ]();
+    assert.equal((await lines.next()).value, 'started');
+    assert.match((await lines.next()).value, /^Standby on port /);
+    assert.equal((await lines.next()).value, 'started');
+    const remaining = scheduled.rows[0].due.getTime() - Date.now();
+    assert.ok(
+      remaining > 0 && remaining <= 10100,
+      'incorrect pre-wake interval'
+    );
+    await store.terminateWorkflow(job);
+  }
+);

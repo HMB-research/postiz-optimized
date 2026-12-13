@@ -7,7 +7,6 @@ import { AutoPost, Integration } from '@prisma/client';
 import { BaseMessage } from '@langchain/core/messages';
 import striptags from 'striptags';
 
-import { JSDOM } from 'jsdom';
 import { z } from 'zod';
 
 import { PostsService } from '@gitroom/nestjs-libraries/database/prisma/posts/posts.service';
@@ -221,6 +220,7 @@ export class AutopostService {
         // @ts-ignore — undici option, not in lib.dom fetch types
         dispatcher: getSsrfSafeDispatcher(),
       });
+      const { JSDOM } = await import('jsdom');
       const loadDom = new JSDOM(await response.text());
       loadDom.window.document
         .querySelectorAll('script')

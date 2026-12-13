@@ -1,0 +1,9 @@
+scheduler,pass,path,status,seconds
+postgres,1,/auth,200,0.620263
+postgres,1,/api/auth/can-register,200,1.346303
+postgres,2,/auth,200,0.022589
+postgres,2,/api/auth/can-register,200,0.003941
+temporal,1,/auth,200,0.565169
+temporal,1,/api/auth/can-register,200,0.003142
+temporal,2,/auth,200,0.023469
+temporal,2,/api/auth/can-register,200,0.002380

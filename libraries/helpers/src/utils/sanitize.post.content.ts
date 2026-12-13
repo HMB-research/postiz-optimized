@@ -1,4 +1,3 @@
-import DOMPurify from 'isomorphic-dompurify';
 import { parseFragment } from 'parse5';
 
 const ALLOWED_TAGS = [
@@ -28,16 +27,25 @@ const ALLOWED_ATTR = [
   'alt',
 ];
 
-// <img> keeps data: URIs whatever ALLOWED_URI_REGEXP says, so a picture
-// that doesn't point to a real file is dropped
-DOMPurify.addHook('uponSanitizeElement', (node, data) => {
-  if (
-    data.tagName === 'img' &&
-    !/^https?:\/\//i.test((node as Element).getAttribute('src') || '')
-  ) {
-    node.parentNode?.removeChild(node);
-  }
-});
+// Creating a server-side DOM loads jsdom. Configure the sanitizer once,
+// only when the first nonempty post actually needs it.
+let sanitizer: typeof import('isomorphic-dompurify').default;
+function getSanitizer() {
+  if (sanitizer) return sanitizer;
+  const DOMPurify: typeof sanitizer = require('isomorphic-dompurify').default;
+  // <img> keeps data: URIs whatever ALLOWED_URI_REGEXP says, so a picture
+  // that doesn't point to a real file is dropped
+  DOMPurify.addHook('uponSanitizeElement', (node, data) => {
+    if (
+      data.tagName === 'img' &&
+      !/^https?:\/\//i.test((node as Element).getAttribute('src') || '')
+    ) {
+      node.parentNode?.removeChild(node);
+    }
+  });
+  sanitizer = DOMPurify;
+  return sanitizer;
+}
 
 export const sanitizePostContent = (value: unknown): string => {
   if (typeof value !== 'string' || !value) {
@@ -51,7 +59,7 @@ export const sanitizePostContent = (value: unknown): string => {
     '<$1p>'
   );
 
-  return DOMPurify.sanitize(paragraphs, {
+  return getSanitizer().sanitize(paragraphs, {
     ALLOWED_TAGS,
     ALLOWED_ATTR,
     ALLOW_DATA_ATTR: false,

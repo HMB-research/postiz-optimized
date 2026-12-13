@@ -36,7 +36,7 @@ async function check(port, path) {
     }
     return;
   }
-  const worker = await check(3002, '/health/status');
+  const worker = await check(process.env.POSTIZ_EMBED_WORKER === 'true' ? 3000 : 3002, '/health/status');
   assert.equal((await worker.json()).status, 'ok');
   console.log('Frontend, API and orchestrator are ready.');
 })().catch(err => {

@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { JSDOM } from 'jsdom';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 
 function findDepth(element: Element) {
@@ -22,6 +21,7 @@ export class ExtractContentService {
         dispatcher: getSsrfSafeDispatcher(),
       })
     ).text();
+    const { JSDOM } = await import('jsdom');
     const dom = new JSDOM(load);
 
     // only element that has a title

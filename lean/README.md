@@ -132,3 +132,30 @@ pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs
 cargo build --manifest-path lean/dispatcher/Cargo.toml --release --locked
 POSTIZ_DISPATCH_BIN="$PWD/lean/dispatcher/target/release/postiz-dispatch" node --test lean/tests/*.test.cjs
 ```
+
+## Standby for intermittent use
+
+The [standby overlay](standby.yaml) suits a small server with long gaps between visits. It is optional. The first request after a quiet period waits for a new process to start. An open dashboard, regular HTTP health probes or frequent webhooks can keep the processes awake. Size the host for the awake workload and its startup peaks.
+
+From the lean directory with credentials set up as above, choose one of the following settings. Keep using the same project and scheduler on subsequent deployments.
+
+```sh
+# Temporal keeps processing work while the frontend sleeps
+export COMPOSE_FILE=compose.yaml:source.yaml:standby.yaml
+
+# Alternative for an isolated, fresh PostgreSQL scheduler installation
+# export COMPOSE_FILE=compose.yaml:postgres.yaml:standby.yaml
+
+docker compose config --quiet
+docker compose up -d --build
+./check.sh
+```
+
+With either scheduler a Rust supervisor retains a loopback TCP listening socket. Incoming connections wait in the kernel while Next.js starts. The server inherits the socket, so the supervisor never buffers uploads or replays requests. Next.js exits after all connections close and the idle interval elapses. POSTIZ_IDLE_SECONDS defaults to 45 and accepts integers from 15 to 86400. The overlay also enables Node's compilation cache, uses V8's size optimization flag and limits glibc memory arenas.
+
+- **Temporal** runs activities and the workflow worker inside the always-on backend. The two share a process and event loop. Resource-intensive activities can slow API responses. The health endpoint uses the backend port. Use the separate orchestrator when isolation matters.
+- **Experimental PostgreSQL** also lets the backend exit after it finishes its last activity and all connections close. The supervisor reads the next database deadline and starts the backend ten seconds early. The dispatcher still checks the due time before execution. Startup longer than ten seconds can delay delivery. The sole application instance must be the only queue writer. External inserts during sleep may wait up to a minute for the next database check. In-memory sessions, caches and detached work cannot survive process exit. Do not use standby for tight webhook deadlines or workflows relying on in-memory background work.
+
+To switch standby off, remove only standby.yaml from COMPOSE_FILE and run `docker compose up -d --force-recreate --no-deps postiz`. Preserve the same image, scheduler, volume names and credentials.
+
+Run `./measure-standby.sh` after startup to record two sets of five samples and first-request timings in a new directory. It uses curl, Python 3 and the loopback port of the running project. The awake run loads providers, MCP and OAuth discovery, then requests the auth page and registration endpoint every ten seconds. These read-only requests represent a lightly active instance. Live media processing and publication can use much more memory.

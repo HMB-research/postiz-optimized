@@ -1,5 +1,24 @@
 # Postiz Optimized changelog
 
+## 2026-12-12 · Optional standby for intermittent use
+
+The [standby overlay](lean/README.md#standby-for-intermittent-use) releases idle Node processes. A small Rust supervisor retains the listening sockets. The PostgreSQL configuration can sleep between scheduled jobs. With Temporal, the backend hosts the worker and stays online while the frontend sleeps. Both modes defer loading the HTML sanitizer, server DOM, full Google APIs, R2 client, PDF converter and OpenAI client until needed.
+
+| Median whole-project memory | Temporal | Experimental PostgreSQL |
+| --- | ---: | ---: |
+| Dependency update, repeat run | [977.9 MiB](lean/benchmarks/repeat-temporal.csv) | [500.4 MiB](lean/benchmarks/repeat-postgres.csv) |
+| Current image, standby off | [869.1 MiB](lean/benchmarks/always-on-temporal.csv) | [348.6 MiB](lean/benchmarks/always-on-postgres.csv) |
+| Current image, asleep | [519.4 MiB](lean/benchmarks/standby-idle-temporal.csv) | [68.1 MiB](lean/benchmarks/standby-idle-postgres.csv) |
+| Current image, awake during requests | [788.5 MiB](lean/benchmarks/standby-awake-temporal.csv) | [527.7 MiB](lean/benchmarks/standby-awake-postgres.csv) |
+
+Even with standby disabled, the new build used 11.1% less memory with Temporal and 30.3% less with PostgreSQL compared with the dependency update repeat run. Standby saved 40.2% with Temporal and 80.5% with PostgreSQL against the same image left running. Relative to the earlier 2,440.3 MiB upstream stack, idle usage was 78.7% and 97.2% lower. Those larger differences include changes to the deployment, scheduler and source revision.
+
+Each figure is a median of five Docker samples ten seconds apart. The idle run followed readiness checks and a minute without traffic. The awake run loaded integrations, unauthenticated MCP and OAuth discovery, then repeated auth and registration requests every ten seconds. These were isolated Compose projects with cron enabled and no connected channels. Account for startup spikes, uploads, AI calls and real publication workloads before choosing a host.
+
+**Wake-up cost.** In [one local request pair](lean/benchmarks/standby-latency.csv), the first auth page took 565 ms with Temporal and 620 ms with PostgreSQL. Repeats took about 23 ms. The PostgreSQL registration API took 1.35 seconds to wake and 4 ms on repeat. The always-running Temporal backend answered in about 3 ms. Check webhook timeouts and keep services running for latency-sensitive traffic.
+
+All 14 local tests passed. A separate timed maintenance workflow woke the sleeping backend without HTTP traffic, ran and persisted its next hourly timer. No live provider posts were sent.
+
 ## 2026-12-12 · Dependency refresh
 
 - Checked all 230 direct application and development packages against npm. 228 match the latest tags. TypeScript 6.0.3 supplies the compiler API required by Nest CLI 12. TypeScript 7.0.2 failed the backend build. Prisma CLI 7.10.1 matches the stable client and PostgreSQL adapter. The CLI's latest tag was 8.0.0-rc.43.

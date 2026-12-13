@@ -1,4 +1,4 @@
-import { google } from 'googleapis';
+import { OAuth2Client } from 'google-auth-library';
 import { HttpException } from '@nestjs/common';
 import {
   AuthProvider,
@@ -9,7 +9,7 @@ const defaultRedirect = () =>
   `${process.env.FRONTEND_URL}/integrations/social/youtube`;
 
 const makeClient = (redirectUri: string) =>
-  new google.auth.OAuth2({
+  new OAuth2Client({
     clientId: process.env.YOUTUBE_CLIENT_ID,
     clientSecret: process.env.YOUTUBE_CLIENT_SECRET,
     redirectUri,
@@ -51,6 +51,7 @@ export class GoogleProvider extends AuthProviderAbstract {
   async getUser(providerToken: string) {
     const client = makeClient(defaultRedirect());
     client.setCredentials({ access_token: providerToken });
+    const { google } = await import('googleapis');
     const { data } = await google
       .oauth2({ version: 'v2', auth: client })
       .userinfo.get();

@@ -59,5 +59,5 @@ COPY --from=servers /app/apps/orchestrator/dist apps/orchestrator/dist/
 COPY --from=dispatcher /work/target/release/postiz-dispatch /usr/local/bin/
 COPY libraries/nestjs-libraries/src/database/prisma/schema.prisma libraries/nestjs-libraries/src/database/prisma/
 COPY var/docker/nginx.conf /etc/nginx/nginx.conf
-COPY lean/start.sh prisma.config.ts ./
+COPY lean/start.sh lean/standby.cjs prisma.config.ts ./
 CMD ["bash", "/app/start.sh"]
