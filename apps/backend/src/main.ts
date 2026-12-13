@@ -5,6 +5,7 @@ import compression from 'compression';
 import { loadSwagger } from '@gitroom/helpers/swagger/load.swagger';
 import { json, raw } from 'express';
 const lite = process.env.POSTIZ_SCHEDULER === 'dbos';
+const workerSocket = lite && process.send && process.env.POSTIZ_LITE_WORKER_SOCKET;
 if (!lite && process.env.POSTIZ_SCHEDULER !== 'postgres') {
   require('@temporalio/worker').Runtime.install({ shutdownSignals: [] });
 }
@@ -25,6 +26,7 @@ import type { Request, Response, NextFunction } from 'express';
 
 async function start() {
   const app = await NestFactory.create(AppModule, {
+    logger: workerSocket ? ['error', 'warn'] : undefined,
     rawBody: true,
     cors: {
       ...(!process.env.NOT_SECURED ? { credentials: true } : {}),
@@ -131,7 +133,12 @@ async function start() {
   const port = process.env.PORT || 3000;
 
   try {
-    if (process.env.POSTIZ_LISTEN_FD) {
+    if (workerSocket && process.send) {
+      process.once('disconnect', () => process.exit(0));
+      await app.listen(workerSocket);
+      process.send('ready');
+      return;
+    } else if (process.env.POSTIZ_LISTEN_FD) {
       if (process.env.POSTIZ_SCHEDULER !== 'postgres')
         throw new Error('Only the PostgreSQL backend can enter standby');
       const { Dispatcher } =

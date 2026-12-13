@@ -2,6 +2,26 @@
 
 [Compare total memory and CPU savings](README.md#resource-savings) across the measured deployments and workloads.
 
+## Lite runtime footprint
+
+**December 13, 2026.** The Lite image fell from 5,436,202,441 to 2,236,483,368 bytes (**58.9% smaller**, Docker image inspect `Size`), not a 58.9% RAM saving. Lite now packages traced runtime dependencies instead of the full production workspace. Google sign-in loads the OAuth module directly. The standard runtime still ships its full dependency tree.
+
+| Whole-stack workload | Lite `032865ab` | Updated Lite | CPU before → after (% of one core) |
+| --- | ---: | ---: | ---: |
+| Idle after API, logo and favicon only | 235.8 MiB | 194.4 MiB | 0.933 → 0.816 |
+| Idle after opening `/auth` | 260.3 MiB | 254.1 MiB | 0.921 → 0.821 |
+| Light traffic | 278.0 MiB | 271.8 MiB | 1.310 → 1.056 |
+| Authenticated MCP, worker warm | 372.5 MiB | 559.7 MiB | — |
+| After MCP inactivity | 366.2 MiB | 256.7 MiB | — |
+
+[Raw samples](lean/benchmarks/lite-v2.csv) are from two disposable devbox Compose projects with PostgreSQL 17, both maintenance workflows and no channels. The first three rows use six ten-second intervals from [measure-cpu.py](lean/measure-cpu.py), summing both containers before taking medians. Memory excludes inactive file pages. We requested registration status, `/logo.svg` and `/favicon.ico`, then opened `/auth` twice before the second phase and used `--traffic` for the third. These short runs include database and host variability; the idle CPU difference was only 0.10 percentage points. Do not compound these figures with earlier benchmarks. The first three phases preceded the final worker pool caps and never activated the worker.
+
+**Static requests.** The gateway serves 65 exact public image paths without initializing Next. The first logo took 439 ms before and 1.3 ms after. The first `/auth` request went the other way (311 → 746 ms) because it now starts Next. Repeat visits took about 20 ms on both. These are single local observations. Pages requiring cookies, redirects or organization checks are not statically exported.
+
+**Optional worker.** The final comparison recreated both application containers, warmed the UI and API, then used a disposable organization key for MCP `initialize`, `tools/list` (24 tools) and a repeat handshake. With `POSTIZ_LITE_WORKER_IDLE_SECONDS=15`, five two-second samples were taken 2–10 seconds after the last response and again at 24–32 seconds. The updated stack started this phase at 252.7 MiB and settled at 256.7 MiB; the previous stack went from 274.9 to 366.2 MiB. The worker costs **187.2 MiB more while warm**. Cold initialization took 2.05 s versus 0.95 s, and the next handshake after inactivity took 2.04 s versus 17 ms. Leave isolation off (the default) for frequent use or limited peak memory. This is not a peak-memory test.
+
+**Scheduler and checks.** With SDK 5.7.0 under virtual time, the notifier ran once instead of 240 times per minute. Dynamic cron discovery ran once instead of 120 times per hour after the first minute. Lite uses SQL messages, not coalesced event streams, and does not use dynamic cron schedules. The one-second delayed-job and deadline sweeps and lock renewal remain. All 40 Node tests and four gateway tests passed. Local checks covered login, media, workspace redirects, MCP restart and Copilot history. A burst of 36 mixed requests retained one scheduler lock and reached 22 observed database connections including the observer. No live provider publishing, external OAuth exchange or AI inference was tested.
+
 ## Lite CPU usage
 
 Lite pauses DBOS queue dispatch when the queue is empty. PostgreSQL wakes it when an immediate job arrives or a delayed job becomes ready. Running workflows, the API and deadline checks stay online. A five-second check recovers missed notifications. The stream and event flush interval changed from 10 ms to 250 ms. Lite uses SQL messages for its workflow signals.

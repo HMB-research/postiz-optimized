@@ -45,7 +45,8 @@ const oauthScopes = [
 export function startMcp(
   app: ModuleRef,
   router: Router,
-  loadServers: () => ReturnType<typeof buildMcpServers>
+  loadServers: () => ReturnType<typeof buildMcpServers>,
+  forward?: (req: Request, res: Response) => Promise<void>
 ) {
   // Discovery, preflight and rejected credentials never need the tool graph.
   let pending: ReturnType<typeof buildMcpServers> | undefined;
@@ -271,6 +272,7 @@ export function startMcp(
       return;
     }
 
+    if (forward) return forward(req, res);
     const pool = await servers();
     const mcpServer = claude ? pool.claudeOauthServer : pool.oauthServer;
     const selfHostedServer = claude ? pool.claudeSelfHostedServer : pool.selfHostedServer;
@@ -318,6 +320,7 @@ export function startMcp(
       return;
     }
 
+    if (forward) return forward(req, res);
     const { server } = await servers();
     const url = new URL('/mcp', process.env.NEXT_PUBLIC_BACKEND_URL);
 
@@ -354,6 +357,7 @@ export function startMcp(
       return;
     }
 
+    if (forward) return forward(req, res);
     const { server } = await servers();
     const url = new URL(
       `/mcp/${req.params.id}`,
@@ -396,6 +400,7 @@ export function startMcp(
       return;
     }
 
+    if (forward) return forward(req, res);
     const { createSse } = await servers();
     const url = new URL(req.originalUrl, process.env.NEXT_PUBLIC_BACKEND_URL);
 

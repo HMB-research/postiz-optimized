@@ -47,15 +47,18 @@ COPY lean/bundle.cjs lean/
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
     pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs
 
+FROM production AS lite-dependencies
+COPY lean/lite-pack.cjs lean/
+RUN --mount=type=bind,from=servers,source=/app/apps/backend/dist,target=/app/apps/backend/dist \
+    --mount=type=bind,from=frontend,source=/app/apps/frontend/.next,target=/app/apps/frontend/.next \
+    node lean/lite-pack.cjs
+
 FROM node:22.23.4-bookworm-slim AS common
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && adduser --system --group --home /www www
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-COPY --from=production /app/node_modules node_modules/
-COPY --from=servers /app/node_modules/.prisma node_modules/.prisma/
-COPY --from=servers /app/node_modules/@prisma/engines node_modules/@prisma/engines/
 COPY --from=frontend /app/apps/frontend/.next apps/frontend/.next/
 COPY --from=frontend /app/apps/frontend/public apps/frontend/public/
 COPY apps/frontend/package.json apps/frontend/next.config.js apps/frontend/
@@ -64,11 +67,17 @@ COPY libraries/nestjs-libraries/src/database/prisma/schema.prisma libraries/nest
 COPY prisma.config.ts ./
 
 FROM common AS lite
+COPY --from=lite-dependencies /app/lite-runtime/node_modules node_modules/
+COPY --from=servers /app/node_modules/.prisma node_modules/.prisma/
+COPY --from=servers /app/node_modules/@prisma/engines node_modules/@prisma/engines/
 COPY --from=gateway /work/target/release/postiz-gateway /usr/local/bin/
 COPY lean/lite.sh lean/lite.cjs ./
 CMD ["bash", "/app/lite.sh"]
 
 FROM common AS runtime
+COPY --from=production /app/node_modules node_modules/
+COPY --from=servers /app/node_modules/.prisma node_modules/.prisma/
+COPY --from=servers /app/node_modules/@prisma/engines node_modules/@prisma/engines/
 RUN apt-get update && apt-get install -y --no-install-recommends nginx \
     && rm -rf /var/lib/apt/lists/* && chown -R www:www /var/lib/nginx
 COPY --from=servers /app/apps/orchestrator/dist apps/orchestrator/dist/

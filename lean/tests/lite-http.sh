@@ -42,6 +42,42 @@ async function run() {
     assert.equal(page.headers.get('content-type'), 'application/octet-stream');
     assert.match(page.headers.get('content-security-policy'), /sandbox/);
     assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+    for (const path of ['/favicon.ico', '/logo.svg', '/icons/github.svg']) {
+      const asset = await fetch(origin + path + '?gateway-test=1', {
+        headers: { cookie: 'auth=invalid; showorg=test-workspace' },
+        redirect: 'manual',
+      });
+      assert.equal(asset.status, 200, path);
+      assert.equal(asset.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(asset.headers.get('cache-control'), 'public, max-age=0, must-revalidate');
+      assert.equal(asset.headers.get('set-cookie'), null);
+      assert.ok((await asset.arrayBuffer()).byteLength > 0);
+      const head = await fetch(origin + path, { method: 'HEAD' });
+      assert.equal(head.status, 200, path);
+      assert.equal((await head.arrayBuffer()).byteLength, 0);
+    }
+    const publicRange = await fetch(origin + '/logo.svg', {
+      headers: { range: 'bytes=0-7' },
+    });
+    assert.equal(publicRange.status, 206);
+    assert.equal((await publicRange.arrayBuffer()).byteLength, 8);
+    for (const path of ['/analytics?org=gateway-test', '/form/checked.svg']) {
+      const dynamic = await fetch(origin + path, { redirect: 'manual' });
+      assert.equal(dynamic.status, 307, path);
+      assert.equal(new URL(dynamic.headers.get('location'), origin).pathname, '/auth');
+    }
+    const signedInAuth = await fetch(origin + '/auth', {
+      headers: { cookie: 'auth=invalid' },
+      redirect: 'manual',
+    });
+    assert.equal(signedInAuth.status, 307);
+    assert.equal(new URL(signedInAuth.headers.get('location'), origin).pathname, '/');
+    const signedInAuthAsset = await fetch(origin + '/auth/bg-login.png', {
+      headers: { cookie: 'auth=invalid' },
+      redirect: 'manual',
+    });
+    assert.equal(signedInAuthAsset.status, 307);
+    assert.equal(new URL(signedInAuthAsset.headers.get('location'), origin).pathname, '/');
     const auth = await fetch(origin + '/auth');
     assert.equal(auth.status, 200);
     const asset = (await auth.text()).match(
@@ -54,7 +90,7 @@ async function run() {
     const api = await fetch(origin + '/api/auth/can-register');
     assert.equal(typeof (await api.json()).register, 'boolean');
     console.log(
-      'Gateway media, image dimensions, headers, static JS, auth and API passed'
+      'Gateway media, public assets, cache policy, static JS, auth, workspace routing and API passed'
     );
   } finally {
     fs.rmSync(dir, { recursive: true });

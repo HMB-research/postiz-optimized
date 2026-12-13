@@ -113,6 +113,40 @@ test('a delayed job survives a worker restart without starting', async () => {
   await store.terminateWorkflow(delayed);
 });
 
+test(
+  'a producer can submit, await and cancel without owning the scheduler',
+  { timeout: 20000 },
+  async () => {
+    const producer = new LiteStore(cache.db, url, 'test-only');
+    await producer.connectProducer({ ...workflows, probe });
+    try {
+      tasks.set('readSecret', async () => secret);
+      const handle = await producer.start('probe', {
+        workflowId: randomUUID(),
+      });
+      assert.equal(await handle.result(), secret);
+      const postId = randomUUID();
+      await schedule(postId, afterRestart);
+      const delayed = await producer.start('postWorkflowV112', {
+        workflowId: randomUUID(),
+        args: [{ postId, organizationId: 'org' }],
+      });
+      await delayed.terminate();
+      assert.equal(
+        (await store.handle(delayed.workflowId).describe()).status.name,
+        'TERMINATED'
+      );
+      const { rows } = await cache.db.query(
+        'SELECT status FROM dbos.workflow_status WHERE workflow_uuid=$1',
+        [delayed.run]
+      );
+      assert.equal(rows[0].status, 'CANCELLED');
+    } finally {
+      await producer.close();
+    }
+  }
+);
+
 test('atomic cache leases, expiration and ordered upload sessions', async () => {
   const key = randomUUID();
   const winners = await Promise.all(
