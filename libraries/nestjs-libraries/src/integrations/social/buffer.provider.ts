@@ -11,6 +11,7 @@ import {
   BadBody,
   RefreshToken,
   SocialAbstract,
+  ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { setHeartbeatDetails } from '@gitroom/nestjs-libraries/temporal/temporal.heartbeat';
 import dayjs from 'dayjs';
@@ -18,8 +19,22 @@ import { Integration } from '@prisma/client';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import {
+  BufferDto,
+  QUOTE_INVALID_URL,
+} from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/buffer.dto';
 
 const BUFFER_API = 'https://api.buffer.com';
+
+// Stored on the integration at connect, only for a channel on X
+const PUBLISHES_TO_X = 'Publishes to X';
+
+const QUOTE_ONLY_X =
+  'Quote posts are only available on a Buffer channel that publishes to X. If this channel publishes to X, reconnect it with Update Credentials first';
+const QUOTE_NO_COMMENTS =
+  'A quote post is published alone, remove the comments to quote a post';
+const QUOTE_NO_MEDIA =
+  'A quote post cannot have media, remove the pictures or videos to quote a post';
 
 const ACCOUNT_QUERY = `query { account { id organizations { id name } } }`;
 
@@ -64,7 +79,12 @@ class BufferUnavailable extends Error {}
 class BufferRateLimited extends BadBody {}
 
 @Rules(
-  'Buffer publishes the post to one channel of a Buffer account, the limits of the platform behind that channel (X, LinkedIn, Bluesky...) apply',
+  [
+    'Buffer publishes the post to one channel of a Buffer account, the limits of the platform behind that channel (X, LinkedIn, Bluesky...) apply.',
+    'Comments are published as one thread only on a Buffer channel that publishes to X, they are ignored on other Buffer channels.',
+    'The thread is sent in one call, so the delays of the comments are ignored.',
+    'A quote post (quote_post_url, only on a Buffer channel that publishes to X) must be alone, without comments and without media',
+  ].join(' '),
 )
 export class BufferProvider extends SocialAbstract implements SocialProvider {
   override maxConcurrentJob = 3; // Buffer limits each API key to 150 requests per 15 minutes
@@ -75,9 +95,13 @@ export class BufferProvider extends SocialAbstract implements SocialProvider {
   isBetweenSteps = false;
   scopes = [] as string[];
   editor = 'normal' as const;
+  dto = BufferDto;
+  // No comment(): a channel on X takes the comments as one thread in the post
+  commentsInPost = true;
 
-  // The integration's stored data does not hold the Buffer channel service
-  // here, so the shortest common limit (X) applies to every channel
+  // Only a channel on X stores its platform (the "Publishes to X" setting,
+  // which changes how characters are counted), so the shortest common limit
+  // (X) applies to every channel
   maxLength() {
     return 280;
   }
@@ -196,7 +220,77 @@ export class BufferProvider extends SocialAbstract implements SocialProvider {
       name: channel.displayName || channel.name,
       picture: channel.avatar || '',
       username: channel.name,
+      ...(channel.service === 'twitter'
+        ? {
+            additionalSettings: [
+              {
+                title: PUBLISHES_TO_X,
+                description:
+                  'This Buffer channel publishes to X: comments are published as one thread, characters are counted like X and quote posts are available',
+                type: 'checkbox' as const,
+                value: true,
+              },
+            ],
+          }
+        : {}),
     };
+  }
+
+  // Accepts the parsed additionalSettings or their JSON string
+  private publishesToX(additionalSettings: any): boolean {
+    let list = additionalSettings;
+    if (typeof list === 'string') {
+      try {
+        list = JSON.parse(list || '[]');
+      } catch (err) {
+        return false;
+      }
+    }
+
+    return (
+      Array.isArray(list) &&
+      !!list.find((p: any) => p?.title === PUBLISHES_TO_X)?.value
+    );
+  }
+
+  platformIdentifier(additionalSettings: any) {
+    return this.publishesToX(additionalSettings) ? 'x' : undefined;
+  }
+
+  override async checkValidity(
+    posts: Array<ValidityMedia[]>,
+    settings: any,
+    additionalSettings: any[],
+  ): Promise<string | true> {
+    if (!settings?.quote_post_url) {
+      return true;
+    }
+
+    return (
+      this.quoteRefusal(
+        this.publishesToX(additionalSettings),
+        posts.length > 1,
+        !!posts[0]?.length,
+      ) || true
+    );
+  }
+
+  // Why a quote post cannot be published, shared by checkValidity and the
+  // check before the request
+  private quoteRefusal(toX: boolean, hasComments: boolean, hasMedia: boolean) {
+    if (!toX) {
+      return QUOTE_ONLY_X;
+    }
+
+    if (hasComments) {
+      return QUOTE_NO_COMMENTS;
+    }
+
+    if (hasMedia) {
+      return QUOTE_NO_MEDIA;
+    }
+
+    return undefined;
   }
 
   // What the person typed as the channel, compared without case and without
@@ -329,14 +423,42 @@ export class BufferProvider extends SocialAbstract implements SocialProvider {
     );
   }
 
-  // The editor sends a single item (comments: false), so only the first is
-  // published
+  // The post and its comments (the post activity hands them over together,
+  // commentsInPost): a channel on X publishes them as one thread, any other
+  // channel publishes the post alone. A quote post is checked before anything
+  // is sent: the public API and drafts reach here without validation.
   private async createPost(
     apiKey: string,
     channelId: string,
     postDetails: PostDetails[],
+    toX: boolean,
   ): Promise<BufferPost> {
-    const [firstPost] = postDetails;
+    const [firstPost, ...comments] = postDetails;
+
+    let metadata: Record<string, unknown> | undefined;
+    const quote = firstPost.settings?.quote_post_url;
+    if (quote) {
+      const id = String(quote).match(/\/status\/(\d{1,20})(?:[/?#]|$)/)?.[1];
+      const refused = id
+        ? this.quoteRefusal(toX, !!comments.length, !!firstPost.media?.length)
+        : QUOTE_INVALID_URL;
+
+      if (refused) {
+        throw new BadBody(this.identifier, '{}', '{}' as BodyInit, refused);
+      }
+
+      metadata = { twitter: { retweet: { id, comment: firstPost.message } } };
+    } else if (comments.length && toX) {
+      // Buffer takes the post's media from the first item of the thread
+      metadata = {
+        twitter: {
+          thread: postDetails.map((p) => ({
+            text: p.message,
+            assets: this.assets(p.media),
+          })),
+        },
+      };
+    }
 
     let data: {
       createPost: {
@@ -355,6 +477,7 @@ export class BufferProvider extends SocialAbstract implements SocialProvider {
           mode: 'shareNow',
           assets: this.assets(firstPost.media),
           needsApproval: false,
+          ...(metadata ? { metadata } : {}),
         },
       });
     } catch (err) {
@@ -436,6 +559,7 @@ export class BufferProvider extends SocialAbstract implements SocialProvider {
       accessToken,
       integration.internalId,
       postDetails,
+      this.publishesToX(integration.additionalSettings),
     );
 
     const verdict = this.postVerdict(post);

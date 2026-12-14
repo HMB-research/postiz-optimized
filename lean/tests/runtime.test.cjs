@@ -76,3 +76,54 @@ test('remote imports stream, validate real bytes and remove partial files', asyn
     /Unsupported file type/
   );
 });
+
+test('the post activity hands a commentsInPost provider the post and its comments', async () => {
+  process.env.POSTIZ_SCHEDULER ??= 'dbos';
+  delete process.env.STRIPE_SECRET_KEY;
+  const { PostActivity } = require('../../apps/backend/dist/apps/orchestrator/src/activities/post.activity');
+  const root = { id: 'root', content: 'root', settings: '{}', image: '[]' };
+  const comment = { id: 'c1', content: 'comment', settings: '{}', image: '[]' };
+  const publish = async (provider) => {
+    const loaded = [];
+    const published = [];
+    const activity = new PostActivity(
+      {
+        getPostsRecursively: async (...args) => {
+          loaded.push(args);
+          return [root, comment];
+        },
+        updateTags: async (orgId, posts) => posts,
+        updateMedia: async () => [],
+      },
+      null,
+      { getSocialIntegration: () => provider },
+      null,
+      null,
+      null,
+      null,
+      null
+    );
+    provider.editor = 'normal';
+    provider.postPending = async (id, token, posts) => {
+      published.push(posts.map((p) => p.id));
+      return [{ id: posts[0].id, postId: 'r', releaseURL: '', status: 'completed' }];
+    };
+    await activity.postSocialBody(
+      { organizationId: 'org', providerIdentifier: 'fake', internalId: 'i', token: 't' },
+      [root],
+      true
+    );
+    return { loaded, published };
+  };
+
+  assert.deepEqual(await publish({ commentsInPost: true }), {
+    loaded: [['root', false, 'org']],
+    published: [['root', 'c1']],
+  });
+  assert.deepEqual(await publish({}), { loaded: [], published: [['root']] });
+  // a provider that comments by itself never gets its comments twice
+  assert.deepEqual(
+    await publish({ commentsInPost: true, comment: async () => [] }),
+    { loaded: [], published: [['root']] }
+  );
+});

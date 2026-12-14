@@ -108,7 +108,9 @@ export const InformationComponent: FC<{
     [text]
   );
 
-  const currentChars = countFor(currentIntegration?.identifier);
+  const currentChars = countFor(
+    currentIntegration?.platformIdentifier || currentIntegration?.identifier
+  );
 
   const isInternal = useMemo(() => {
     if (!isGlobal) {
@@ -147,7 +149,9 @@ export const InformationComponent: FC<{
         }
 
         return (
-          countFor(p.integration.identifier) >
+          countFor(
+            p.integration.platformIdentifier || p.integration.identifier
+          ) >
           (chars?.[p.integration.id] || 0)
         );
       })
@@ -176,7 +180,9 @@ export const InformationComponent: FC<{
     const limits = selectedIntegrations
       .map((p, index) => ({
         limit: chars?.[p.integration.id] || 0,
-        count: countFor(p.integration.identifier),
+        count: countFor(
+          p.integration.platformIdentifier || p.integration.identifier
+        ),
         isInternal: isInternal[index],
       }))
       .filter((item) => !item.isInternal && item.limit > 0)

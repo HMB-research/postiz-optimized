@@ -1178,15 +1178,20 @@ export class PostsService {
           settings
         );
 
+        // a provider relaying to another platform counts like that platform
+        const counter =
+          provider.platformIdentifier?.(additionalSettings) ||
+          integration.providerIdentifier;
+
         const emptyContent = (post.value || []).some((a) => {
           const strip = stripHtmlValidation('normal', a.content || '', true);
-          const length = countLength(integration.providerIdentifier, strip);
+          const length = countLength(counter, strip);
           return length === 0 && (a.image || []).length === 0;
         });
 
         const tooLong = (post.value || []).some((a) => {
           const strip = stripHtmlValidation('normal', a.content || '', true);
-          const counted = countLength(integration.providerIdentifier, strip);
+          const counted = countLength(counter, strip);
           return counted > (maximumCharacters || 1000000);
         });
 

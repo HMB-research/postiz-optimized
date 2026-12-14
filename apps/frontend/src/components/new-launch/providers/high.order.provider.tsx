@@ -42,7 +42,10 @@ interface CharacterCondition {
 }
 
 export const withProvider = function <T extends object>(params: {
-  comments?: boolean | 'no-media';
+  comments?:
+    | boolean
+    | 'no-media'
+    | ((additionalSettings: any[]) => boolean | 'no-media');
   postComment: PostComment;
   minimumCharacters: CharacterCondition[];
   SettingsComponent: FC<{
@@ -140,7 +143,15 @@ export const withProvider = function <T extends object>(params: {
 
       if (current) {
         setComments(
-          typeof params.comments === 'undefined' ? true : params.comments
+          typeof params.comments === 'undefined'
+            ? true
+            : typeof params.comments === 'function'
+            ? params.comments(
+                JSON.parse(
+                  selectedIntegration.integration.additionalSettings || '[]'
+                )
+              )
+            : params.comments
         );
         setEditor(selectedIntegration?.integration.editor);
         setPostComment(postComment);
