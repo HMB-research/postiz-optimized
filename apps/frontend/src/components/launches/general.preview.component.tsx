@@ -29,7 +29,7 @@ export const GeneralPreviewComponent: FC<{
     );
 
     const { start, end } = textSlicer(
-      integration?.identifier || '',
+      integration?.platformIdentifier || integration?.identifier || '',
       props.maximumCharacters || 10000,
       newContent
     );
@@ -79,7 +79,9 @@ export const GeneralPreviewComponent: FC<{
 
                 {current !== 'global' && (
                   <PlatformIcon
-                    identifier={integration?.identifier}
+                    identifier={
+                      integration?.platformIdentifier || integration?.identifier
+                    }
                     size={20}
                     className="absolute z-10 -bottom-[5px] -end-[5px]"
                     iconClassName="min-w-[20px] min-h-[20px] rounded-full border border-fifth"

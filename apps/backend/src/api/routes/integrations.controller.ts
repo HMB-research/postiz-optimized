@@ -150,6 +150,10 @@ export class IntegrationsController {
             stripLinks: !!findIntegration?.stripLinks?.(),
             picture: p.picture || '/no-picture.jpg',
             identifier: p.providerIdentifier,
+            // the platform the posts end up on, for counting and the preview
+            platformIdentifier:
+              findIntegration.platformIdentifier?.(p.additionalSettings) ||
+              p.providerIdentifier,
             inBetweenSteps: this._integrationService.needsPageSelection(
               p,
               findIntegration

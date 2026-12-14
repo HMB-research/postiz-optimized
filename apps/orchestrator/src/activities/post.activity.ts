@@ -444,10 +444,27 @@ export class PostActivity {
       integration.providerIdentifier
     );
 
+    // the workflow hands over the post alone, a provider that publishes its
+    // comments with it gets them here (never one that also comments them)
+    let toPublish = posts;
+    if (
+      getIntegration?.commentsInPost &&
+      !getIntegration.comment &&
+      posts.length === 1
+    ) {
+      setHeartbeatDetails('load comments');
+      const [, ...comments] = await this._postService.getPostsRecursively(
+        posts[0].id,
+        false,
+        integration.organizationId
+      );
+      toPublish = [posts[0], ...(comments as Post[])];
+    }
+
     setHeartbeatDetails('update tags');
     const newPosts = await this._postService.updateTags(
       integration.organizationId,
-      posts
+      toPublish
     );
 
     setHeartbeatDetails('resolve media');

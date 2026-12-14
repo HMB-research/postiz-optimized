@@ -109,6 +109,8 @@ export interface Integrations {
   stripLinks?: boolean;
   display: string;
   identifier: string;
+  // the platform the posts end up on (counting, preview), when not identifier
+  platformIdentifier?: string;
   type: string;
   picture: string;
   changeProfilePicture: boolean;

@@ -207,6 +207,15 @@ export interface SocialProvider
   // that cannot be repeated.
   refreshRepeat?: boolean;
   convertToJPEG?: boolean;
+  // The platform publishes the post and its comments in one call, as a thread
+  // (a relay that cannot reply to a published post): the post activity hands
+  // post() / postPending() the post followed by its comments. Such a provider
+  // never implements comment(), so the workflow does not publish them again.
+  commentsInPost?: boolean;
+  // The platform the channel's posts end up on when the provider relays to
+  // another one (a Buffer channel on X): its character counting and preview
+  // badge apply. Takes the parsed additionalSettings or their JSON string.
+  platformIdentifier?(additionalSettings: any): string | undefined;
   stripLinks?: (settings?: any) => boolean;
   refreshCron?: boolean;
   // The token is never refreshed before an analytics / missing call: it
