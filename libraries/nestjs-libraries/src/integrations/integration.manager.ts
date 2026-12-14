@@ -22,7 +22,7 @@ function lazyProvider(
         return target[key];
       const provider = load();
       const value = Reflect.get(provider, key);
-      return typeof value === 'function' && key !== 'constructor'
+      return typeof value === 'function' && key !== 'constructor' && key !== 'dto'
         ? value.bind(provider)
         : value;
     },

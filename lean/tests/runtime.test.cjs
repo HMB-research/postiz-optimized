@@ -24,6 +24,7 @@ test('registration reads all queue limits without loading social SDKs', () => {
     const real = new provider.constructor();
     assert.deepEqual(ids[i], [real.identifier, real.maxConcurrentJob]);
     assert.equal(provider.name, real.name);
+    assert.equal(provider.dto, real.dto, provider.identifier);
   }
 });
 
