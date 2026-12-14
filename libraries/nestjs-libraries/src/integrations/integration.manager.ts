@@ -316,6 +316,14 @@ export const socialIntegrationList: Provider[] = [
         require('./social/tumblr.provider') as typeof import('./social/tumblr.provider')
       ).TumblrProvider()
   ),
+  lazyProvider(
+    'buffer',
+    3,
+    () =>
+      new (
+        require('./social/buffer.provider') as typeof import('./social/buffer.provider')
+      ).BufferProvider()
+  ),
 ];
 
 @Injectable()

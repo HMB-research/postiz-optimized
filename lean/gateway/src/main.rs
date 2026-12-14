@@ -44,6 +44,7 @@ const PUBLIC_ASSETS: &[&str] = &[
     "/icons/third-party/nanoclaw.png",
     "/icons/third-party/reelfarm.png",
     "/icons/platforms/bluesky.png",
+    "/icons/platforms/buffer.png",
     "/icons/platforms/devto.png",
     "/icons/platforms/discord.png",
     "/icons/platforms/dribbble.png",

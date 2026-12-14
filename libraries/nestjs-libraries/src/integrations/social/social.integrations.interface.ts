@@ -248,6 +248,7 @@ export interface SocialProvider
       validation: string;
       type: 'text' | 'password';
       hint?: string;
+      optional?: boolean; // may be left empty, the validation then only applies to a typed value
     }[]
   >;
   name: string;
