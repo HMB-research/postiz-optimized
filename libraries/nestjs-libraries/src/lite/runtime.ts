@@ -28,6 +28,8 @@ type State = Run & {
 };
 const context = new AsyncLocalStorage<State>();
 const current = () => context.getStore()!;
+let activeRuns = 0;
+export const activeWorkflowCount = () => activeRuns;
 export class WorkflowDate extends Date {
   constructor(...args: any[]) {
     super(
@@ -50,16 +52,21 @@ export async function execute(run: Run, fn: Task) {
     consumed: '0',
     handlers: new Map(),
   };
-  return context.run(state, async () => {
-    try {
-      return await fn(...run.args);
-    } catch (e) {
-      // Keep provider errors (which may contain secrets) out of DBOS error text.
-      if (e instanceof ActivityFailure)
-        throw Error('Activity failed: ' + e.activityType);
-      throw e;
-    }
-  });
+  activeRuns++;
+  try {
+    return await context.run(state, async () => {
+      try {
+        return await fn(...run.args);
+      } catch (e) {
+        // Keep provider errors (which may contain secrets) out of DBOS error text.
+        if (e instanceof ActivityFailure)
+          throw Error('Activity failed: ' + e.activityType);
+        throw e;
+      }
+    });
+  } finally {
+    activeRuns--;
+  }
 }
 
 export const defineSignal = (name: string) => name;
@@ -93,7 +100,14 @@ async function receive() {
 export async function condition(ready: () => boolean) {
   while (!ready()) {
     await receive();
-    if (!ready()) await DBOS.recv('wake', 86400);
+    if (!ready()) {
+      activeRuns--;
+      try {
+        await DBOS.recv('wake', 86400);
+      } finally {
+        activeRuns++;
+      }
+    }
   }
 }
 export async function sleep(duration: Duration) {
@@ -102,15 +116,20 @@ export async function sleep(duration: Duration) {
   const ms = Math.max(0, msToNumber(duration));
   // DBOS.sleep holds a JS timer to its original deadline even after an
   // edit cancels the job. A durable receive also checks for cancellation.
-  if (
-    ms > 1000 &&
-    (s.kind === 'postWorkflowV112' || s.kind === 'refreshTokenWorkflow')
-  ) {
-    await DBOS.recv('deadline', {
-      timeoutSeconds: ms / 1000,
-      pollingIntervalMs: 10000,
-    });
-  } else await DBOS.sleep(ms);
+  activeRuns--;
+  try {
+    if (
+      ms > 1000 &&
+      (s.kind === 'postWorkflowV112' || s.kind === 'refreshTokenWorkflow')
+    ) {
+      await DBOS.recv('deadline', {
+        timeoutSeconds: ms / 1000,
+        pollingIntervalMs: 10000,
+      });
+    } else await DBOS.sleep(ms);
+  } finally {
+    activeRuns++;
+  }
   s.time = await DBOS.now();
   if (s.handlers.has('email')) await receive();
 }

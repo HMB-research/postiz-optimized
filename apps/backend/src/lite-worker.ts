@@ -48,6 +48,10 @@ export class LiteWorkerProxy {
     return { child, ready, socketPath };
   }
 
+  isBusy() {
+    return this.active > 0;
+  }
+
   close() {
     clearTimeout(this.timer);
     const child = this.worker?.child;

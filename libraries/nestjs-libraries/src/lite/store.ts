@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { HistoryCipher } from '../queue/cipher';
 import type { Options } from '../queue/store';
 import { LiteDispatch } from './dispatch';
-import { execute, Task } from './runtime';
+import { activeWorkflowCount, execute, Task } from './runtime';
 
 const active = ['PENDING', 'ENQUEUED', 'DELAYED'];
 const queue = 'postiz';
@@ -106,6 +106,68 @@ export class LiteStore {
     await this.dispatch?.close();
     await DBOS.shutdown({ workflowCompletionTimeoutMS: 1000 });
     await this.owner.end();
+  }
+
+  async idleStatus(
+    leadMs: number
+  ): Promise<{ idle: boolean; nextWakeEpochMs: number | null }> {
+    if (activeWorkflowCount() > 0) {
+      return { idle: false, nextWakeEpochMs: null };
+    }
+    const now = Date.now();
+    const threshold = now + Math.max(0, leadMs);
+    const {
+      rows: [row],
+    } = await this.db.query(
+      `WITH pending AS (
+         SELECT o.function_name, o.completed_at_epoch_ms
+         FROM dbos.workflow_status s
+         LEFT JOIN LATERAL (
+           SELECT function_name, completed_at_epoch_ms
+           FROM dbos.operation_outputs
+           WHERE workflow_uuid = s.workflow_uuid
+           ORDER BY function_id DESC
+           LIMIT 1
+         ) o ON true
+         WHERE s.application_name = $1 AND s.status = 'PENDING'
+       ),
+       delayed AS (
+         SELECT MIN(delay_until_epoch_ms) AS next_delayed
+         FROM dbos.workflow_status
+         WHERE application_name = $1
+           AND status = 'DELAYED'
+           AND delay_until_epoch_ms IS NOT NULL
+       ),
+       enqueued AS (
+         SELECT EXISTS(
+           SELECT 1 FROM dbos.workflow_status
+           WHERE application_name = $1 AND status = 'ENQUEUED'
+         ) AS has_enqueued
+       )
+       SELECT
+         e.has_enqueued,
+         (SELECT COUNT(*)::int FROM pending
+          WHERE function_name IS DISTINCT FROM 'DBOS.sleep'
+             OR completed_at_epoch_ms IS NULL
+             OR completed_at_epoch_ms <= $2) AS busy_pending,
+         (SELECT MIN(completed_at_epoch_ms) FROM pending
+          WHERE function_name = 'DBOS.sleep'
+            AND completed_at_epoch_ms IS NOT NULL) AS next_sleep,
+         d.next_delayed
+       FROM enqueued e, delayed d`,
+      [queue, threshold]
+    );
+    const candidates = [row?.next_sleep, row?.next_delayed]
+      .filter((v) => v !== null && v !== undefined)
+      .map(Number)
+      .filter(Number.isFinite);
+    const nextWakeEpochMs = candidates.length ? Math.min(...candidates) : null;
+    const idle =
+      activeWorkflowCount() === 0 &&
+      !row?.has_enqueued &&
+      Number(row?.busy_pending || 0) === 0 &&
+      (nextWakeEpochMs === null || nextWakeEpochMs > threshold);
+    return { idle, nextWakeEpochMs };
   }
 
   private async prune() {

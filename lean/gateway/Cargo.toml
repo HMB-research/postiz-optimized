@@ -5,8 +5,9 @@ edition = "2021"
 
 [dependencies]
 axum = "0.8"
+http-body = "1"
 hyper-util = {version = "0.1", features = ["client-legacy", "http1", "tokio"]}
-tokio = {version = "1", features = ["macros", "rt", "net", "signal", "fs"]}
+tokio = {version = "1", features = ["macros", "rt", "net", "signal", "fs", "process", "time", "sync", "io-util"]}
 tower = {version = "0.5", features = ["util"]}
 tower-http = {version = "0.6", features = ["fs", "limit", "compression-gzip"]}
 imagesize = "0.14"

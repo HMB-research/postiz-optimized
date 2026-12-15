@@ -65,7 +65,7 @@ async function start() {
   });
 
   if (
-    lite ||
+    (lite && !process.env.POSTIZ_LITE_CONTROL_SOCKET) ||
     process.env.POSTIZ_SCHEDULER === 'postgres' ||
     process.env.POSTIZ_EMBED_WORKER === 'true'
   ) {
@@ -155,7 +155,46 @@ async function start() {
     } else {
       if (lite) {
         await app.listen(port, '127.0.0.1');
-        require('/app/lite.cjs').frontend();
+        const liteHelper = require('/app/lite.cjs');
+        const frontend = liteHelper.frontend();
+        let control: { close: () => Promise<void> } | undefined;
+        let closing: Promise<void> | undefined;
+        const shutdown = () => {
+          closing ??= (async () => {
+            try {
+              app.getHttpServer().closeIdleConnections?.();
+              await control?.close();
+              await frontend.close();
+              await app.close();
+              process.exit(0);
+            } catch (err) {
+              Logger.error('Lite shutdown failed', err);
+              process.exit(1);
+            }
+          })();
+          return closing;
+        };
+        if (process.env.POSTIZ_LITE_CONTROL_SOCKET) {
+          const { WorkflowService } =
+            await import('@gitroom/nestjs-libraries/temporal/bindings');
+          const store: any = app.get(WorkflowService);
+          control = liteHelper.control(
+            process.env.POSTIZ_LITE_CONTROL_SOCKET,
+            async (leadMs: number) => {
+              if (optional.worker?.isBusy()) {
+                return { idle: false, nextWakeEpochMs: null };
+              }
+              return store.idleStatus(leadMs);
+            },
+            shutdown
+          );
+          process.once('SIGTERM', shutdown);
+          process.once('SIGINT', shutdown);
+        } else {
+          app.getHttpServer().once('close', () => {
+            frontend.close().catch(() => {});
+          });
+        }
       } else await app.listen(port);
     }
 

@@ -38,6 +38,12 @@ After the backend reports that it has started, leave the log viewer and run `./c
 
 **Deployment boundaries.** The initialization script creates a Lite schema on an empty volume. Startup checks that marker before Prisma sync. Keep the Lite database, Compose project and connected channels separate from both other schedulers. There is no workflow migration. To stop Lite, run `docker compose -f lite.yaml down` without deleting volumes. Before reverting to another scheduler, reconcile pending, successful and uncertain posts with the provider. Never run two schedulers on the same channels.
 
+### Optional Lite standby
+
+For single-host Lite deployments with long quiet periods, set `POSTIZ_IDLE_SECONDS` (for example `300`) in `lean/.env` and recreate the Lite application container. Set it back to `0` (default) to keep Node always on. Valid values are whole seconds from `0` to `86400`.
+
+In standby mode `postiz-gateway` owns the Node process and holds port `5000`. Static assets (`/_next/static/*`, `/uploads/*`, and the 65 public images) continue serving without waking Node. When no dynamic HTTP request is in flight for `POSTIZ_IDLE_SECONDS`, no workflow is active, and the next DBOS `DELAYED` post or `DBOS.sleep` deadline is further out than `POSTIZ_WAKE_LEAD_SECONDS` (default `20`, range `1` to `300`), the gateway shuts Node down cleanly and wakes it automatically before the next deadline or on the next dynamic request. `NODE_COMPILE_CACHE` defaults to `/tmp/postiz-compile-cache` to speed up repeated wakes. Leave standby off for tight webhook latency budgets.
+
 ### Optional AI/MCP worker
 
 For occasional use, set `POSTIZ_LITE_WORKER_IDLE_SECONDS=120` in `lean/.env` and recreate the Lite application with `docker compose -f lite.yaml up -d --no-deps postiz` from `lean/` after building the updated image. Set it back to `0` (default) to keep tools in-process. Valid values are whole seconds from 0 to 86400. Leave isolation off on machines without headroom for a second Node process or when frequent requests would keep it running.

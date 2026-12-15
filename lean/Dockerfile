@@ -36,7 +36,8 @@ COPY libraries/ libraries/
 COPY tsconfig*.json prisma.config.ts ./
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
     NODE_OPTIONS=--max-old-space-size=4096 pnpm run build:frontend && \
-    rm -rf apps/frontend/.next/cache
+    rm -rf apps/frontend/.next/cache && \
+    find apps/frontend/.next -name '*.map' -delete
 
 FROM tools AS servers
 COPY libraries/ libraries/
@@ -45,7 +46,8 @@ COPY apps/orchestrator/ apps/orchestrator/
 COPY tsconfig*.json prisma.config.ts ./
 COPY lean/bundle.cjs lean/
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
-    pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs
+    pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs && \
+    rm -f node_modules/.prisma/client/*.d.ts
 
 FROM production AS lite-dependencies
 COPY lean/lite-pack.cjs lean/

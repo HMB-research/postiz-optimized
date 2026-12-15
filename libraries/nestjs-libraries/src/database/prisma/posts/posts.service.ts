@@ -34,7 +34,7 @@ import {
   minifyPosts,
 } from '@gitroom/helpers/utils/posts.list.minify';
 import { getSsrfSafeAxios } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
-import sharp from 'sharp';
+import { getSharp } from '@gitroom/helpers/utils/sharp';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 import { Readable } from 'stream';
 import { resolve, sep } from 'path';
@@ -663,7 +663,7 @@ export class PostsService {
               const imageBuffer = Buffer.from(response.data);
 
               // Use sharp to get the metadata of the image
-              const buffer = await sharp(imageBuffer)
+              const buffer = await getSharp()(imageBuffer)
                 .jpeg({ quality: 100 })
                 .toBuffer();
 
