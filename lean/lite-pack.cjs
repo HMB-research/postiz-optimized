@@ -25,6 +25,7 @@ const isAiOrWeb3Package = (name) =>
   name === 'abitype' ||
   name === 'shiki' ||
   name.startsWith('@shikijs/') ||
+  name.startsWith('@sentry/') ||
   name.startsWith('@copilotkit/') ||
   name.startsWith('@mastra/') ||
   name.startsWith('@ag-ui/') ||
@@ -32,6 +33,13 @@ const isAiOrWeb3Package = (name) =>
   name.startsWith('@langchain/') ||
   name.startsWith('@a2ui/') ||
   name.startsWith('@neynar/');
+
+const BUNDLED_BACKEND_PEERS = new Set([
+  'class-validator',
+  'class-transformer',
+  'libphonenumber-js',
+  'caniuse-lite',
+]);
 
 const skipPackage = (name) =>
   name === 'prisma' ||
@@ -102,8 +110,10 @@ function include(name, from = path.resolve('package.json'), optional = false) {
   for (const peer of Object.keys({
     ...metadata.optionalDependencies,
     ...metadata.peerDependencies,
-  }))
+  })) {
+    if (bundledBackend && BUNDLED_BACKEND_PEERS.has(peer)) continue;
     include(peer, manifest, true);
+  }
 }
 
 const REQUIRED_BUNDLED_EXTERNALS = new Set([
@@ -117,13 +127,12 @@ const REQUIRED_BUNDLED_EXTERNALS = new Set([
   'isomorphic-dompurify',
   'jsdom',
   'googleapis',
-  'stripe',
-  'nodemailer',
   '@nestjs/swagger',
   'swagger-ui-dist',
 ]);
 const backend = process.env.POSTIZ_LITE_BACKEND_DIR || 'apps/backend/dist';
 const bundledBackend = Boolean(process.env.POSTIZ_LITE_BACKEND_DIR);
+const standaloneNext = process.env.POSTIZ_LITE_NEXT_STANDALONE || '';
 for (const name of bundledBackend
   ? ['next']
   : ['next', '@nestjs/platform-express', 'reflect-metadata']) {
@@ -200,6 +209,7 @@ const skipFile = (file) =>
   /\/next\/dist\/(?:docs|esm|bundle-analyzer|next-devtools)(?:\/|$)/.test(
     file
   ) ||
+  /\/next\/dist\/compiled\/webpack\/bundle[45]\.js$/.test(file) ||
   /\/next\/dist\/compiled\/(?:@vercel\/og|react-dom-experimental|react-server-dom-webpack-experimental|react-server-dom-turbopack-experimental|babel|babel-packages|next-devtools|terser|postcss-preset-env|sass-loader|css-loader|style-loader|mini-css-extract-plugin|webpack-sources)(?:\/|$)/.test(
     file
   ) ||
@@ -215,7 +225,11 @@ for (const directory of packages) {
   if (relative.startsWith('..'))
     throw new Error(`Unexpected package path: ${relative}`);
   if (relative.includes('/node_modules/')) continue;
-  fs.cpSync(directory, path.join(output, relative), {
+  const source =
+    relative === 'next' && standaloneNext && fs.existsSync(standaloneNext)
+      ? standaloneNext
+      : directory;
+  fs.cpSync(source, path.join(output, relative), {
     recursive: true,
     verbatimSymlinks: true,
     filter(file) {

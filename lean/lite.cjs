@@ -4,11 +4,21 @@ const fs = require('node:fs');
 // Keep one V8 process. API-only users never initialize Next. Personalized
 // pages still go through Next's proxy, cookie and organization checks.
 async function prepare() {
+  let conf;
+  const reqFiles = '/app/apps/frontend/.next/required-server-files.json';
+  if (fs.existsSync(reqFiles)) {
+    const parsed = JSON.parse(fs.readFileSync(reqFiles, 'utf8'));
+    if (parsed?.config?.output === 'standalone') {
+      conf = parsed.config;
+      process.env.__NEXT_PRIVATE_STANDALONE_CONFIG = JSON.stringify(conf);
+    }
+  }
   const app = require('next')({
     dir: '/app/apps/frontend',
     dev: false,
     hostname: '127.0.0.1',
     port: 4200,
+    ...(conf ? { conf } : {}),
   });
   await app.prepare();
   return app;

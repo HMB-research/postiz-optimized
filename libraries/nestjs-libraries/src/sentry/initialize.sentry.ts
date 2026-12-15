@@ -1,7 +1,19 @@
 import { capitalize } from 'lodash';
 
-export const Sentry: typeof import('@sentry/nestjs') | undefined =
-  process.env.NEXT_PUBLIC_SENTRY_DSN ? require('@sentry/nestjs') : undefined;
+const loadSentry = (): typeof import('@sentry/nestjs') | undefined => {
+  if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return undefined;
+  try {
+    return require('@sentry/nestjs');
+  } catch (err: any) {
+    if (err?.code === 'MODULE_NOT_FOUND') {
+      console.warn('Sentry SDK is not installed in this Lite image');
+      return undefined;
+    }
+    throw err;
+  }
+};
+
+export const Sentry: typeof import('@sentry/nestjs') | undefined = loadSentry();
 
 export const setSentryUserContext = (params: {
   userId?: string;

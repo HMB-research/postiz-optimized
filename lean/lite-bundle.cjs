@@ -37,8 +37,6 @@ const external = [
   '@sentry/*',
   '@nestjs/swagger',
   'swagger-ui-dist',
-  'stripe',
-  'nodemailer',
 
   // AI / MCP / Web3 (lazy in full builds, omitted in POSTIZ_LITE_NO_AI=1)
   '@copilotkit/*',

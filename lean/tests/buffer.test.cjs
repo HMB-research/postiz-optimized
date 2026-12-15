@@ -784,3 +784,125 @@ test('Buffer settings are registered for post validation', () => {
     BufferDto,
   );
 });
+
+test('Buffer analytics reads aggregated channel metrics and honors offset for previous period', async (t) => {
+  const calls = mockBuffer(t, (body) => {
+    if (body.query.includes('channel(')) {
+      return json({
+        data: { channel: { id: 'ch-x', organizationId: 'org-1' } },
+      });
+    }
+    if (body.query.includes('aggregatedPostMetrics')) {
+      return json({
+        data: {
+          aggregatedPostMetrics: {
+            metricsUpdatedAt: '2026-12-15T10:00:00.000Z',
+            metrics: [
+              { type: 'impressions', name: 'Impressions', value: 1240, unit: 'count' },
+              { type: 'likes', name: 'Likes', value: 42, unit: 'count' },
+              { type: 'engagementRate', name: 'Engagement Rate', value: 3.5, unit: 'percentage' },
+            ],
+          },
+        },
+      });
+    }
+    throw new Error('unexpected query ' + body.query);
+  });
+
+  const provider = new BufferProvider();
+  assert.deepEqual(provider.analyticsDays(), [7, 30, 90]);
+  assert.equal(provider.analyticsPreviousPeriod, true);
+
+  const current = await provider.analytics('ch-x', 'key-1', 7, 0);
+  assert.equal(current.length, 3);
+  assert.equal(current[0].label, 'Impressions');
+  assert.equal(current[0].notDaily, true);
+  assert.equal(current[0].average, undefined);
+  assert.equal(current[0].data[0].total, '1240');
+
+  assert.equal(current[2].label, 'Engagement Rate');
+  assert.equal(current[2].notDaily, true);
+  assert.equal(current[2].average, true);
+  assert.equal(current[2].data[0].total, '3.5');
+
+  await provider.analytics('ch-x', 'key-1', 7, 7);
+  const currentInput = calls[1].variables.input;
+  const previousInput = calls[3].variables.input;
+  assert.equal(currentInput.organizationId, 'org-1');
+  assert.deepEqual(currentInput.channelIds, ['ch-x']);
+  assert.ok(
+    new Date(previousInput.endDateTime).getTime() <
+      new Date(currentInput.endDateTime).getTime(),
+  );
+});
+
+test('Buffer postAnalytics reads per-post metrics by Buffer post ID', async (t) => {
+  const calls = mockBuffer(t, (body) => {
+    if (body.query.includes('post(')) {
+      return json({
+        data: {
+          post: {
+            id: 'buf-post-1',
+            metricsUpdatedAt: '2026-12-15T09:00:00.000Z',
+            metrics: [
+              { type: 'impressions', name: 'Impressions', value: 510, unit: 'count' },
+              { type: 'engagementRate', name: 'Engagement Rate', value: 4.2, unit: 'percentage' },
+            ],
+          },
+        },
+      });
+    }
+    throw new Error('unexpected query ' + body.query);
+  });
+
+  const provider = new BufferProvider();
+  const metrics = await provider.postAnalytics('ch-x', 'key-1', 'buf-post-1', 7);
+  assert.equal(calls[0].variables.id, 'buf-post-1');
+  assert.equal(metrics.length, 2);
+  assert.deepEqual(metrics[0], {
+    label: 'Impressions',
+    percentageChange: 0,
+    data: [{ total: '510', date: '2026-12-15' }],
+  });
+  assert.deepEqual(metrics[1], {
+    label: 'Engagement Rate',
+    percentageChange: 0,
+    average: true,
+    data: [{ total: '4.2', date: '2026-12-15' }],
+  });
+});
+
+test('Buffer analytics returns empty array on INSUFFICIENT_SCOPE and rethrows RefreshToken on 401', async (t) => {
+  mockBuffer(t, (body) => {
+    if (body.query.includes('channel(')) {
+      return json({
+        data: { channel: { id: 'ch-x', organizationId: 'org-1' } },
+      });
+    }
+    return json({
+      errors: [
+        {
+          message: 'Insufficient scope. Required: insights:read.',
+          extensions: { code: 'INSUFFICIENT_SCOPE' },
+        },
+      ],
+      data: null,
+    });
+  });
+
+  const provider = new BufferProvider();
+  assert.deepEqual(await provider.analytics('ch-x', 'key-1', 7), []);
+  assert.deepEqual(await provider.postAnalytics('ch-x', 'key-1', 'buf-1', 7), []);
+
+  mockBuffer(t, () =>
+    json({ errors: [{ message: 'Unauthorized', extensions: { code: 'UNAUTHENTICATED' } }] }, 401),
+  );
+  await assert.rejects(
+    () => provider.analytics('ch-x', 'key-1', 7),
+    RefreshToken,
+  );
+  await assert.rejects(
+    () => provider.postAnalytics('ch-x', 'key-1', 'buf-1', 7),
+    RefreshToken,
+  );
+});

@@ -1,4 +1,5 @@
 import {
+  AnalyticsData,
   AuthTokenDetails,
   MediaContent,
   PendingCheckResponse,
@@ -44,6 +45,19 @@ const CREATE_POST_MUTATION = `mutation($input: CreatePostInput!) { createPost(in
 
 const POST_QUERY = `query($id: PostId!) { post(input: { id: $id }) { id status externalLink error { message } } }`;
 
+const CHANNEL_ORG_QUERY = `query($id: ChannelId!) { channel(input: { id: $id }) { id organizationId } }`;
+
+const AGGREGATED_METRICS_QUERY = `query($input: AggregatedPostMetricsInput!) { aggregatedPostMetrics(input: $input) { metrics { type name value unit } metricsUpdatedAt } }`;
+
+const POST_METRICS_QUERY = `query($id: PostId!) { post(input: { id: $id }) { id metrics { type name value unit } metricsUpdatedAt } }`;
+
+type BufferMetric = {
+  type: string;
+  name?: string;
+  value: number;
+  unit?: string;
+};
+
 type BufferChannel = {
   id: string;
   name: string;
@@ -78,6 +92,10 @@ class BufferUnavailable extends Error {}
 // Buffer's 429: the create reports it as a rejection, reads keep polling.
 class BufferRateLimited extends BadBody {}
 
+// Key lacks an optional scope (e.g. insights:read for analytics): return empty
+// analytics without disconnecting the channel.
+class BufferInsufficientScope extends Error {}
+
 @Rules(
   [
     'Buffer publishes the post to one channel of a Buffer account, the limits of the platform behind that channel (X, LinkedIn, Bluesky...) apply.',
@@ -98,6 +116,11 @@ export class BufferProvider extends SocialAbstract implements SocialProvider {
   dto = BufferDto;
   // No comment(): a channel on X takes the comments as one thread in the post
   commentsInPost = true;
+  analyticsPreviousPeriod = true;
+
+  analyticsDays() {
+    return [7, 30, 90];
+  }
 
   // Only a channel on X stores its platform (the "Publishes to X" setting,
   // which changes how characters are counted), so the shortest common limit
@@ -387,6 +410,16 @@ export class BufferProvider extends SocialAbstract implements SocialProvider {
 
     if (response.status >= 500) {
       throw new BufferUnavailable(`Buffer answered ${response.status}`);
+    }
+
+    if (
+      json?.errors?.some(
+        (e: any) => e?.extensions?.code === 'INSUFFICIENT_SCOPE',
+      )
+    ) {
+      throw new BufferInsufficientScope(
+        json?.errors?.[0]?.message || 'Insufficient Buffer API scope',
+      );
     }
 
     if (!response.ok || json?.errors?.length) {
@@ -684,5 +717,125 @@ export class BufferProvider extends SocialAbstract implements SocialProvider {
       '{}' as BodyInit,
       'Buffer accepted the post but did not confirm it was published, please check your Buffer account before posting again to avoid duplicates',
     );
+  }
+
+  private mapMetrics(
+    metrics: BufferMetric[] | null | undefined,
+    date: string,
+    notDaily: boolean,
+  ): AnalyticsData[] {
+    if (!Array.isArray(metrics) || !metrics.length) {
+      return [];
+    }
+
+    return metrics
+      .filter((m) => Number.isFinite(Number(m?.value)))
+      .map((m) => ({
+        label: m.name || m.type,
+        percentageChange: 0,
+        ...(notDaily ? { notDaily: true } : {}),
+        ...(m.unit === 'percentage' ? { average: true } : {}),
+        data: [
+          {
+            total: String(m.value),
+            date,
+          },
+        ],
+      }));
+  }
+
+  async analytics(
+    id: string,
+    accessToken: string,
+    date: number,
+    offset = 0,
+  ): Promise<AnalyticsData[]> {
+    const days = Math.max(1, Math.min(Number(date) || 7, 365));
+    const end = dayjs().subtract(offset, 'day');
+    const until = offset ? end : end.endOf('day');
+    const since = end.subtract(days, 'day').startOf('day');
+
+    try {
+      const { channel } = await this.request<{
+        channel?: { id: string; organizationId?: string } | null;
+      }>(accessToken, CHANNEL_ORG_QUERY, { id });
+
+      if (!channel?.organizationId) {
+        return [];
+      }
+
+      const { aggregatedPostMetrics } = await this.request<{
+        aggregatedPostMetrics?: {
+          metrics?: BufferMetric[] | null;
+          metricsUpdatedAt?: string | null;
+        } | null;
+      }>(accessToken, AGGREGATED_METRICS_QUERY, {
+        input: {
+          organizationId: channel.organizationId,
+          channelIds: [id],
+          startDateTime: since.toISOString(),
+          endDateTime: until.toISOString(),
+        },
+      });
+
+      return this.mapMetrics(
+        aggregatedPostMetrics?.metrics,
+        until.format('YYYY-MM-DD'),
+        true,
+      );
+    } catch (err) {
+      if (err instanceof RefreshToken) {
+        throw err;
+      }
+      if (
+        err instanceof BufferInsufficientScope ||
+        err instanceof BufferUnavailable ||
+        err instanceof BufferRateLimited ||
+        err instanceof BadBody
+      ) {
+        return [];
+      }
+      return [];
+    }
+  }
+
+  async postAnalytics(
+    integrationId: string,
+    accessToken: string,
+    postId: string,
+    fromDate: number,
+  ): Promise<AnalyticsData[]> {
+    if (!postId) {
+      return [];
+    }
+
+    try {
+      const { post } = await this.request<{
+        post?: {
+          id: string;
+          metrics?: BufferMetric[] | null;
+          metricsUpdatedAt?: string | null;
+        } | null;
+      }>(accessToken, POST_METRICS_QUERY, { id: postId });
+
+      const metricDate = post?.metricsUpdatedAt
+        ? dayjs(post.metricsUpdatedAt).format('YYYY-MM-DD')
+        : dayjs().format('YYYY-MM-DD');
+
+      return this.mapMetrics(post?.metrics, metricDate, false);
+    } catch (err) {
+      if (err instanceof RefreshToken) {
+        throw err;
+      }
+      if (
+        err instanceof BufferInsufficientScope ||
+        err instanceof BufferUnavailable ||
+        err instanceof BufferRateLimited ||
+        err instanceof BadBody
+      ) {
+        return [];
+      }
+      return [];
+    }
   }
 }
