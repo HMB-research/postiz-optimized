@@ -13,7 +13,22 @@ const packageName = (request) =>
     .slice(0, request.startsWith('@') ? 2 : 1)
     .join('/');
 
+const skipPackage = (name) =>
+  name === 'typescript' ||
+  name === 'webpack' ||
+  name === 'playwright' ||
+  name === 'playwright-core' ||
+  name === 'mysql2' ||
+  name === 'better-sqlite3' ||
+  name === 'sentry' ||
+  name === '@sentry/bundler-plugins' ||
+  name === 'oxc-parser' ||
+  name.startsWith('@oxc-parser/') ||
+  name.startsWith('@next/swc-') ||
+  name.startsWith('@electric-sql/pglite');
+
 function include(name, from = path.resolve('package.json'), optional = false) {
+  if (skipPackage(name)) return;
   const search =
     createRequire(from).resolve.paths(`${name}/package.json`) || [];
   const directory = search
@@ -44,7 +59,6 @@ function include(name, from = path.resolve('package.json'), optional = false) {
 for (const name of [
   'prisma',
   'next',
-  '@sentry/nextjs',
   '@nestjs/platform-express',
   'reflect-metadata',
 ]) {
@@ -87,6 +101,30 @@ for (const file of fs.readdirSync(frontend, { recursive: true })) {
   }
 }
 
+const skipFile = (file) =>
+  /\.(?:[cm]?js\.map|d\.[cm]?ts(?:\.map)?)$/.test(file) ||
+  /\/@prisma\/studio-core\/dist\/(?:ui(?:\/|$)|metafile-.*\.json$)/.test(
+    file
+  ) ||
+  /\/@prisma\/dev\/dist\/runtime-assets(?:\/|$)/.test(file) ||
+  /\/prisma\/build\/studio\./.test(file) ||
+  /\/query_compiler_(?:fast|small)_bg\.(?:mysql|sqlite|sqlserver|cockroachdb)\./.test(
+    file
+  ) ||
+  /\/query_compiler_small_bg\./.test(file) ||
+  /\/next\/dist\/(?:docs|esm|bundle-analyzer|next-devtools)(?:\/|$)/.test(
+    file
+  ) ||
+  /\/next\/dist\/compiled\/(?:react-dom-experimental|react-server-dom-webpack-experimental|react-server-dom-turbopack-experimental|babel|babel-packages|next-devtools|terser|postcss-preset-env|sass-loader|css-loader|style-loader|mini-css-extract-plugin|webpack-sources)(?:\/|$)/.test(
+    file
+  ) ||
+  /\/next\/dist\/compiled\/next-server\/.*(?:\.dev\.js|-experimental\.runtime\.)/.test(
+    file
+  ) ||
+  /\/next\/dist\/compiled\/react-dom\/cjs\/.*(?:\.development\.js|\.profiling\.js)$/.test(
+    file
+  );
+
 for (const directory of packages) {
   const relative = path.relative(modules, directory);
   if (relative.startsWith('..'))
@@ -96,7 +134,7 @@ for (const directory of packages) {
     recursive: true,
     verbatimSymlinks: true,
     filter(file) {
-      if (/\.(?:[cm]?js\.map|d\.[cm]?ts(?:\.map)?)$/.test(file)) return false;
+      if (skipFile(file)) return false;
       const api = /\/googleapis\/build\/src\/apis\/([^/]+)$/.exec(file);
       return !api || google.has(api[1]);
     },

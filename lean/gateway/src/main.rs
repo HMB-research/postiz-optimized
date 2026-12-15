@@ -1,15 +1,27 @@
+mod standby;
+
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{ConnectInfo, Request, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Router,
 };
+use http_body::{Body as HttpBody, Frame, SizeHint};
 use hyper_util::{
     client::legacy::{connect::HttpConnector, Client},
     rt::TokioExecutor,
 };
-use std::{net::SocketAddr, path::Path};
+use std::{
+    env,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+    time::Duration,
+};
+use tokio::sync::watch;
 use tower::ServiceExt;
 use tower_http::{
     compression::CompressionLayer,
@@ -18,6 +30,42 @@ use tower_http::{
 };
 
 type Upstream = Client<HttpConnector, Body>;
+
+#[derive(Clone)]
+struct AppState {
+    client: Upstream,
+    supervisor: Option<Arc<standby::Supervisor>>,
+    api_port: u16,
+    frontend_port: u16,
+    public_dir: PathBuf,
+    static_dir: PathBuf,
+    upload_dir: PathBuf,
+}
+
+struct GuardedBody {
+    inner: Body,
+    _guard: Option<standby::RequestGuard>,
+}
+
+impl HttpBody for GuardedBody {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Self::Data>, Self::Error>>> {
+        Pin::new(&mut self.inner).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.inner.size_hint()
+    }
+}
 
 const PUBLIC_ASSETS: &[&str] = &[
     "/favicon.ico",
@@ -155,12 +203,12 @@ fn strip_hop_headers(headers: &mut HeaderMap) {
 }
 
 async fn route(
-    State(client): State<Upstream>,
+    State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     mut req: Request,
 ) -> Response {
     if is_public_asset(&req) {
-        return serve_public_asset(req, Path::new("/app/apps/frontend/public")).await;
+        return serve_public_asset(req, &state.public_dir).await;
     }
     let path = req.uri().path();
     if path.starts_with("/api/uploads/") && matches!(req.method().as_str(), "GET" | "HEAD") {
@@ -170,9 +218,9 @@ async fn route(
     let media = path.starts_with("/uploads/");
     if media || path.starts_with("/_next/static/") {
         let (prefix, dir) = if media {
-            ("/uploads", "/uploads")
+            ("/uploads", state.upload_dir.as_path())
         } else {
-            ("/_next/static", "/app/apps/frontend/.next/static")
+            ("/_next/static", state.static_dir.as_path())
         };
         let suffix = &path[prefix.len()..];
         if suffix.starts_with("//") || suffix.contains('\\') {
@@ -219,11 +267,19 @@ async fn route(
         }
         return res;
     }
+    let guard = if let Some(sup) = &state.supervisor {
+        match sup.acquire().await {
+            Ok(g) => Some(g),
+            Err(()) => return StatusCode::BAD_GATEWAY.into_response(),
+        }
+    } else {
+        None
+    };
     let raw = req.uri().path_and_query().map_or("/", |p| p.as_str());
     let (port, target) = if path.starts_with("/api/") {
-        (3000, &raw[4..])
+        (state.api_port, &raw[4..])
     } else {
-        (4200, raw)
+        (state.frontend_port, raw)
     };
     let Ok(uri) = format!("http://127.0.0.1:{port}{target}").parse() else {
         return StatusCode::BAD_REQUEST.into_response();
@@ -238,12 +294,37 @@ async fn route(
     h.insert("x-real-ip", ip);
     h.insert("x-forwarded-for", peer.ip().to_string().parse().unwrap());
     h.insert("x-forwarded-proto", "http".parse().unwrap());
-    match client.request(req).await {
+    match state.client.request(req).await {
         Ok(mut res) => {
             strip_hop_headers(res.headers_mut());
-            res.map(Body::new)
+            res.map(|body| {
+                Body::new(GuardedBody {
+                    inner: Body::new(body),
+                    _guard: guard,
+                })
+            })
         }
         Err(_) => StatusCode::BAD_GATEWAY.into_response(),
+    }
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sig.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
     }
 }
 
@@ -260,13 +341,98 @@ async fn main() -> std::io::Result<()> {
         }
         std::process::exit(1);
     }
-    let client = Client::builder(TokioExecutor::new()).build_http::<Body>();
+    let standby_cfg = match standby::StandbyConfig::from_env() {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let (supervisor, sup_handle) = if let Some(cfg) = standby_cfg {
+        let (sup, handle) = standby::Supervisor::start(cfg, shutdown_rx)?;
+        (Some(sup), Some(handle))
+    } else {
+        (None, None)
+    };
+    let client = Client::builder(TokioExecutor::new())
+        .pool_idle_timeout(Duration::from_secs(5))
+        .build_http::<Body>();
+    let state = AppState {
+        client,
+        supervisor,
+        api_port: env::var("POSTIZ_API_PORT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(3000),
+        frontend_port: env::var("POSTIZ_FRONTEND_PORT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(4200),
+        public_dir: env::var("POSTIZ_PUBLIC_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/app/apps/frontend/public")),
+        static_dir: env::var("POSTIZ_STATIC_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/app/apps/frontend/.next/static")),
+        upload_dir: env::var("POSTIZ_UPLOAD_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from("/uploads")),
+    };
     let app = Router::new()
         .fallback(route)
-        .with_state(client)
+        .with_state(state)
         .layer(RequestBodyLimitLayer::new(2 * 1024 * 1024 * 1024))
         .layer(CompressionLayer::new());
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:5000").await?;
+    let listen_addr =
+        env::var("POSTIZ_GATEWAY_LISTEN").unwrap_or_else(|_| "0.0.0.0:5000".into());
+    let listener = tokio::net::TcpListener::bind(&listen_addr).await?;
+    if env::var("POSTIZ_GATEWAY_LISTEN").is_ok() {
+        println!("Gateway listening on {}", listener.local_addr()?);
+    }
+
+    if let Some(mut handle) = sup_handle {
+        let (stop_server_tx, mut stop_server_rx) = watch::channel(false);
+        let server = std::future::IntoFuture::into_future(
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async move {
+                let _ = stop_server_rx.changed().await;
+            }),
+        );
+        tokio::pin!(server);
+        let exit_err = tokio::select! {
+            res = &mut server => {
+                let _ = shutdown_tx.send(true);
+                let _ = handle.await;
+                res.err().map(|e| e.to_string())
+            }
+            sup_res = &mut handle => {
+                let _ = stop_server_tx.send(true);
+                let _ = server.await;
+                match sup_res {
+                    Ok(Ok(())) => None,
+                    Ok(Err(e)) => Some(e),
+                    Err(e) => Some(e.to_string()),
+                }
+            }
+            _ = shutdown_signal() => {
+                let _ = stop_server_tx.send(true);
+                let _ = shutdown_tx.send(true);
+                let _ = server.await;
+                let _ = handle.await;
+                None
+            }
+        };
+        if let Some(err) = exit_err {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),

@@ -31,7 +31,7 @@ import {
   getSsrfSafeDispatcher,
   getSsrfSafeFetch,
 } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
-import sharp from 'sharp';
+import { getSharp } from '@gitroom/helpers/utils/sharp';
 import { Plug } from '@gitroom/helpers/decorators/plug.decorator';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { stripHtmlValidation } from '@gitroom/helpers/utils/strip.html.validation';
@@ -47,6 +47,7 @@ async function reduceImageBySize(url: string, maxSizeKB = 976) {
     let imageBuffer = Buffer.from(response.data);
 
     // Use sharp to get the metadata of the image
+    const sharp = getSharp();
     const metadata = await sharp(imageBuffer).metadata();
     let width = metadata.width!;
     let height = metadata.height!;

@@ -374,6 +374,7 @@ name = "postiz-gateway"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "http-body",
  "hyper-util",
  "imagesize",
  "tokio",

@@ -12,7 +12,7 @@ import {
   getSsrfSafeAxios,
   getSsrfSafeDispatcher,
 } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
-import sharp from 'sharp';
+import { getSharp } from '@gitroom/helpers/utils/sharp';
 import { createReadStream, readFileSync, statSync } from 'fs';
 import { resolve, sep } from 'path';
 import { Readable } from 'stream';
@@ -346,7 +346,7 @@ export abstract class SocialAbstract {
         ? `${process.env.FRONTEND_URL}/${path}`
         : path;
     setHeartbeatDetails(`read media ${stripQuery(url)}`);
-    const { width = 0, height = 0 } = await sharp(
+    const { width = 0, height = 0 } = await getSharp()(
       await this.readOrFetch(url)
     ).metadata();
     return { width, height };
