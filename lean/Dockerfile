@@ -9,6 +9,11 @@ WORKDIR /work
 COPY lean/gateway/ ./
 RUN cargo build --locked --release
 
+FROM node:22.23.4-bookworm-slim AS node-bin
+RUN apt-get update && apt-get install -y --no-install-recommends binutils \
+    && strip --strip-unneeded /usr/local/bin/node \
+    && rm -rf /var/lib/apt/lists/*
+
 FROM node:22.23.4-bookworm-slim AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/* && npm install -g pnpm@12.29.0
@@ -36,7 +41,8 @@ COPY libraries/ libraries/
 COPY tsconfig*.json prisma.config.ts ./
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
     NEXT_OUTPUT_STANDALONE=1 NODE_OPTIONS=--max-old-space-size=4096 pnpm run build:frontend && \
-    rm -rf apps/frontend/.next/cache && \
+    rm -rf apps/frontend/.next/cache apps/frontend/.next/diagnostics apps/frontend/.next/types && \
+    rm -f apps/frontend/.next/trace && \
     next_dir=$(find apps/frontend/.next/standalone -path '*/node_modules/next' \( -type d -o -type l \) | head -n 1) && \
     test -n "$next_dir" && cp -aL "$next_dir" /app/next-standalone && \
     rm -rf apps/frontend/.next/standalone && \
@@ -84,7 +90,7 @@ COPY prisma.config.ts ./
 FROM gcr.io/distroless/cc-debian12 AS lite
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PATH=/usr/local/bin:/usr/bin:/bin
-COPY --from=common /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-bin /usr/local/bin/node /usr/local/bin/node
 COPY --from=frontend /app/apps/frontend/.next apps/frontend/.next/
 COPY --from=frontend /app/apps/frontend/public apps/frontend/public/
 COPY apps/frontend/package.json apps/frontend/next.config.js apps/frontend/

@@ -35,7 +35,6 @@ const external = [
   // Lazy-loaded optional SDKs & services (keep out of startup parse)
   'googleapis/*',
   '@sentry/*',
-  '@nestjs/swagger',
   'swagger-ui-dist',
 
   // AI / MCP / Web3 (lazy in full builds, omitted in POSTIZ_LITE_NO_AI=1)
@@ -93,9 +92,14 @@ const result = esbuild.buildSync({
   platform: 'node',
   target: 'node22',
   format: 'cjs',
-  minifySyntax: true,
-  minifyWhitespace: true,
+  minify: true,
   keepNames: true,
+  banner: {
+    js: 'const __importMetaUrl=require("node:url").pathToFileURL(__filename).href;',
+  },
+  define: {
+    'import.meta.url': '__importMetaUrl',
+  },
   outfile,
   metafile: true,
   external,

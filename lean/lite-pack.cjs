@@ -54,6 +54,9 @@ const skipPackage = (name) =>
   name === 'typescript' ||
   name === 'webpack' ||
   name === 'sass' ||
+  name === 'caniuse-lite' ||
+  name === '@next/safe-image-optimization' ||
+  name.startsWith('@next/safe-image-optimization-') ||
   name === 'playwright' ||
   name === 'playwright-core' ||
   name === 'mysql2' ||
@@ -127,14 +130,13 @@ const REQUIRED_BUNDLED_EXTERNALS = new Set([
   'isomorphic-dompurify',
   'jsdom',
   'googleapis',
-  '@nestjs/swagger',
   'swagger-ui-dist',
 ]);
 const backend = process.env.POSTIZ_LITE_BACKEND_DIR || 'apps/backend/dist';
 const bundledBackend = Boolean(process.env.POSTIZ_LITE_BACKEND_DIR);
 const standaloneNext = process.env.POSTIZ_LITE_NEXT_STANDALONE || '';
 for (const name of bundledBackend
-  ? ['next']
+  ? ['next', 'swagger-ui-dist']
   : ['next', '@nestjs/platform-express', 'reflect-metadata']) {
   include(name);
 }
@@ -186,8 +188,12 @@ for (const file of fs.readdirSync(frontend, { recursive: true })) {
 }
 
 const skipFile = (file) =>
-  /\.(?:[cm]?js\.map|d\.[cm]?ts(?:\.map)?|markdown|md)$/.test(file) ||
+  /\.(?:map|d\.[cm]?ts|markdown|md)$/.test(file) ||
   /(?:^|\/)[^/]+\.[cm]?tsx?$/.test(file) ||
+  /\/(?:__tests__|benchmarks?)(?:\/|$)/.test(file) ||
+  /\/png-js\/(?:test|images)(?:\/|$)/.test(file) ||
+  /\/pdfkit\/js\/pdfkit\.(?:standalone|es)\.js$/.test(file) ||
+  /\/dompurify\/dist\/purify\.cov\./.test(file) ||
   /\/superjson\/src(?:\/|$)/.test(file) ||
   /\/@prisma\/client\/runtime\/query_compiler_(?:fast|small)_bg\./.test(
     file
