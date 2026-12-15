@@ -2,6 +2,15 @@
 
 [Compare total memory and CPU savings](README.md#resource-savings) across the measured deployments and workloads.
 
+## Sub-500 MB distroless Lite and Buffer analytics
+
+**December 15, 2026.** Wired Buffer channel and per-post analytics (`BufferProvider.analytics()` and `postAnalytics()`), switched the Lite frontend build to Next.js `output: 'standalone'` (`__NEXT_PRIVATE_STANDALONE_CONFIG` in `lean/lite.cjs`), closed peer-dependency leaks in `lean/lite-pack.cjs`, bundled lazy `stripe`/`nodemailer` into `main.js`, omitted `@sentry/*` when `POSTIZ_LITE_NO_AI=1`, and refreshed the cgroup-v2 Lite benchmarks.
+
+- **Image size:** default distroless Lite fell from `1,012,983,658` to **`970,672,271` bytes (`971 MB`)** (first time under 1 GB, **82.1% smaller** than the initial `5.44 GB` Lite build); `POSTIZ_LITE_NO_AI=1` fell from `566,485,503` to **`496,026,244` bytes (`496 MB`)** (under 500 MB, **90.9% smaller** than the initial `5.44 GB` Lite build).
+- **Refreshed cgroup-v2 benchmarks:** [Lite standby asleep](lean/benchmarks/lite-standby-asleep.csv) whole-stack median dropped to **`33.2 MiB`** (`postiz` **`6.75 MiB`** at **`0.002%` CPU** + `postgres` `26.43 MiB`, **98.6% less idle RAM than upstream**), with cached cold wake at `0.93–1.29 s` (API) and `0.45 s` (first `/auth`). [Always-on distroless Lite idle after `/auth`](lean/benchmarks/distroless-lite-awake.csv) measured `265.4 MiB` (`postiz` `222.55 MiB` at `0.42%` CPU + `postgres` `42.82 MiB`).
+- **Buffer analytics:** added `analyticsDays()` (`[7, 30, 90]`), `analyticsPreviousPeriod = true`, `analytics()` via Buffer's `channel` + `aggregatedPostMetrics` GraphQL queries, and `postAnalytics()` via `post.metrics` (mapping `percentage` units to `average: true`). Keys without Buffer's `insights:read` scope return `[]` gracefully without disconnecting the channel; `401`/`UNAUTHENTICATED` still triggers `RefreshToken`.
+- **Tests:** all 70 Node tests (including 3 new Buffer analytics tests) and 5 Rust tests passed.
+
 ## Bundled distroless Lite and deferred hourly wakes
 
 **December 15, 2026.** Added `esbuild` bundling for the Lite backend (`lean/lite-bundle.cjs`), deeper runtime `node_modules` pruning (`lean/lite-pack.cjs` + `lean/Dockerfile`), and smart standby wake deferral for `missingPostWorkflow` (`libraries/nestjs-libraries/src/lite/store.ts`).

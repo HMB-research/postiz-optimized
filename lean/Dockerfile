@@ -35,8 +35,11 @@ COPY apps/frontend/ apps/frontend/
 COPY libraries/ libraries/
 COPY tsconfig*.json prisma.config.ts ./
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
-    NODE_OPTIONS=--max-old-space-size=4096 pnpm run build:frontend && \
+    NEXT_OUTPUT_STANDALONE=1 NODE_OPTIONS=--max-old-space-size=4096 pnpm run build:frontend && \
     rm -rf apps/frontend/.next/cache && \
+    next_dir=$(find apps/frontend/.next/standalone -path '*/node_modules/next' \( -type d -o -type l \) | head -n 1) && \
+    test -n "$next_dir" && cp -aL "$next_dir" /app/next-standalone && \
+    rm -rf apps/frontend/.next/standalone && \
     find apps/frontend/.next -name '*.map' -delete
 
 FROM tools AS servers
@@ -62,7 +65,8 @@ ARG POSTIZ_LITE_NO_AI=0
 COPY lean/lite-pack.cjs lean/
 RUN --mount=type=bind,from=lite-bundle,source=/app/lite-backend,target=/app/lite-backend \
     --mount=type=bind,from=frontend,source=/app/apps/frontend/.next,target=/app/apps/frontend/.next \
-    POSTIZ_LITE_BACKEND_DIR=/app/lite-backend POSTIZ_LITE_NO_AI=$POSTIZ_LITE_NO_AI node lean/lite-pack.cjs
+    --mount=type=bind,from=frontend,source=/app/next-standalone,target=/app/next-standalone \
+    POSTIZ_LITE_BACKEND_DIR=/app/lite-backend POSTIZ_LITE_NEXT_STANDALONE=/app/next-standalone POSTIZ_LITE_NO_AI=$POSTIZ_LITE_NO_AI node lean/lite-pack.cjs
 
 FROM node:22.23.4-bookworm-slim AS common
 WORKDIR /app

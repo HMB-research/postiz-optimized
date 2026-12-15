@@ -1,0 +1,13 @@
+sample,variant,service,cpu_percent,memory_mib
+1,distroless-lite-awake,postiz,0.4746,222.52
+1,distroless-lite-awake,postgres,1.8701,42.63
+2,distroless-lite-awake,postiz,0.4045,222.52
+2,distroless-lite-awake,postgres,1.5148,42.63
+3,distroless-lite-awake,postiz,0.4578,222.55
+3,distroless-lite-awake,postgres,1.5402,44.68
+4,distroless-lite-awake,postiz,0.2837,222.55
+4,distroless-lite-awake,postgres,1.0942,42.86
+5,distroless-lite-awake,postiz,0.3182,222.55
+5,distroless-lite-awake,postgres,1.2395,42.82
+6,distroless-lite-awake,postiz,0.4397,222.57
+6,distroless-lite-awake,postgres,1.2023,42.82

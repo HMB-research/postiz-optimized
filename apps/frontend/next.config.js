@@ -3,6 +3,9 @@ const sentryUploadEnabled = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(process.env.NEXT_OUTPUT_STANDALONE === '1'
+    ? { output: 'standalone' }
+    : {}),
   experimental: {
     proxyTimeout: 90_000,
     serverSourceMaps: sentryUploadEnabled,
