@@ -2,6 +2,14 @@
 
 [Compare total memory and CPU savings](README.md#resource-savings) across the measured deployments and workloads.
 
+## Stripped Node, bundled Swagger and 420 MB Lite image
+
+**December 15, 2026.** Stripped unneeded local symbols from `/usr/local/bin/node` (`-17 MB`, keeping `.dynsym` for native addons), bundled `@nestjs/swagger` lazily into `main.js` with full `esbuild` minification (`keepNames: true`, eliminating ~3,700 tiny `node_modules` files), and pruned remaining unused runtime/test artifacts (`caniuse-lite`, `@next/safe-image-optimization*`, `png-js/{test,images}`, browser/ESM `pdfkit` builds, `dompurify` coverage build, `.css.map`, and `.next/{trace,diagnostics,types}`).
+
+- **Image size:** default distroless Lite fell from `970,672,271` to **`905,129,516` bytes (`905 MB`)** (**83.3% smaller** than the initial `5.44 GB` Lite build); `POSTIZ_LITE_NO_AI=1` fell from `496,026,244` to **`420,189,080` bytes (`420 MB`)** (**92.3% smaller** than the initial `5.44 GB` Lite build).
+- **Cold wake:** cached standby cold wake measured **`0.82 s`** (API) and **`0.41 s`** (first `/auth`), with `sharp`, `bcrypt`, `pdfkit`+`png-js`, `/api/integrations` and `/api/docs-json` all verified on the stripped Node binary under `user: 100:101` and `cap_drop: [ALL]`.
+- **Runtime evaluation (Node 22 vs Bun 1.4.5):** head-to-head testing on the same image showed Bun 1.4.5 has nearly identical binary size (`107.4 MB` vs `108.0 MB` stripped Node) and slightly faster wake (`0.68 s` API / `0.26 s` `/auth`), but used **`350.1 MiB`** awake RAM and `51` PIDs vs stripped Node 22's **`222.6 MiB`** and `13` PIDs (+57% RAM), so Lite stays on stripped Node 22.
+
 ## Sub-500 MB distroless Lite and Buffer analytics
 
 **December 15, 2026.** Wired Buffer channel and per-post analytics (`BufferProvider.analytics()` and `postAnalytics()`), switched the Lite frontend build to Next.js `output: 'standalone'` (`__NEXT_PRIVATE_STANDALONE_CONFIG` in `lean/lite.cjs`), closed peer-dependency leaks in `lean/lite-pack.cjs`, bundled lazy `stripe`/`nodemailer` into `main.js`, omitted `@sentry/*` when `POSTIZ_LITE_NO_AI=1`, and refreshed the cgroup-v2 Lite benchmarks.
