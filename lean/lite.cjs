@@ -112,6 +112,60 @@ if (require.main === module) {
       "SELECT to_regnamespace('postiz_lite') IS NOT NULL AND to_regnamespace('postiz_queue') IS NULL AS lite"
     );
     if (!rows[0].lite) throw Error('Use a new Postiz Lite database');
+
+    const schemaSqlPath = '/app/schema.sql';
+    const manifestPath = '/app/schema-manifest.json';
+    if (!fs.existsSync(schemaSqlPath) || !fs.existsSync(manifestPath)) {
+      return;
+    }
+    const {
+      rows: [orgTable],
+    } = await db.query(`SELECT to_regclass('public."Organization"') AS name`);
+    if (!orgTable.name) {
+      const sql = fs.readFileSync(schemaSqlPath, 'utf8');
+      await db.query('BEGIN');
+      try {
+        await db.query(sql);
+        await db.query('COMMIT');
+      } catch (err) {
+        await db.query('ROLLBACK').catch(() => {});
+        throw err;
+      }
+      console.log('Initialized Postiz Lite schema');
+      return;
+    }
+
+    const expected = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const { rows: colRows } = await db.query(
+      `SELECT table_name, column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public'`
+    );
+    const actual = new Map();
+    for (const { table_name, column_name } of colRows) {
+      let set = actual.get(table_name);
+      if (!set) {
+        set = new Set();
+        actual.set(table_name, set);
+      }
+      set.add(column_name);
+    }
+    const missing = [];
+    for (const [table, cols] of Object.entries(expected)) {
+      const present = actual.get(table);
+      if (!present) {
+        missing.push(`table ${table}`);
+        continue;
+      }
+      for (const col of cols) {
+        if (!present.has(col)) missing.push(`${table}.${col}`);
+      }
+    }
+    if (missing.length) {
+      throw Error(
+        `Database schema is behind this image (missing ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ` and ${missing.length - 8} more` : ''}). Run prisma db push with the migrate/runtime target before starting Lite.`
+      );
+    }
   })()
     .catch((err) => {
       console.error(err.message);

@@ -1,7 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotImplementedException } from '@nestjs/common';
 import { LazyModuleLoader, ModuleRef } from '@nestjs/core';
 import { Router } from 'express';
 import { optionalWorker } from './lite-worker';
+
+const rethrowOptional = (error: any): never => {
+  if (error?.code === 'MODULE_NOT_FOUND') {
+    throw new NotImplementedException(
+      'Optional AI/MCP services are not installed in this Lite image'
+    );
+  }
+  throw error;
+};
 
 // Keep a single in-flight initialization for simultaneous first requests.
 @Injectable()
@@ -29,19 +38,24 @@ export class OptionalServices {
             await import('../../../libraries/nestjs-libraries/src/chat/chat.module')
           ).ChatModule
       )
-      .catch((error) => {
+      .catch((error): never => {
         this.chatModule = undefined;
-        throw error;
+        return rethrowOptional(error);
       }));
   }
 
   private agents() {
-    return (this.agentModule ??= this.loader.load(
-      async () =>
-        (
-          await import('../../../libraries/nestjs-libraries/src/agent/agent.module')
-        ).AgentModule
-    ));
+    return (this.agentModule ??= this.loader
+      .load(
+        async () =>
+          (
+            await import('../../../libraries/nestjs-libraries/src/agent/agent.module')
+          ).AgentModule
+      )
+      .catch((error): never => {
+        this.agentModule = undefined;
+        return rethrowOptional(error);
+      }));
   }
 
   async graph() {

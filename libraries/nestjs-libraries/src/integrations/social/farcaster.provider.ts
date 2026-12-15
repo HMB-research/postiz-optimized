@@ -16,7 +16,6 @@ import { Integration } from '@prisma/client';
 import { FarcasterDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/farcaster.dto';
 import { Tool } from '@gitroom/nestjs-libraries/integrations/tool.decorator';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
-import { mnemonicToAccount } from 'viem/accounts';
 import { toDataURL } from 'qrcode';
 
 const SIGNED_KEY_REQUEST_VALIDATOR_EIP_712_DOMAIN = {
@@ -99,6 +98,7 @@ export class FarcasterProvider
     const appFid = Number(process.env.NEYNAR_APP_FID);
     const signer = await getNeynarClient().createSigner();
     const deadline = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
+    const { mnemonicToAccount } = require('viem/accounts') as typeof import('viem/accounts');
     const signature = await mnemonicToAccount(
       process.env.NEYNAR_APP_MNEMONIC
     ).signTypedData({

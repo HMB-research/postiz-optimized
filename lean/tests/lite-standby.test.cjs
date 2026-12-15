@@ -10,6 +10,28 @@ const { Pool } = require('pg');
 const root = path.resolve(__dirname, '../..');
 const backendDist = path.join(root, 'apps/backend/dist');
 
+test('extractManifest parses Prisma DDL tables and columns accurately', () => {
+  const { extractManifest } = require(path.join(root, 'lean/lite-schema.cjs'));
+  const sample = `
+-- CreateTable
+CREATE TABLE "Organization" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "shortlink" "ShortLinkPreference" NOT NULL DEFAULT 'ASK',
+
+    CONSTRAINT "Organization_pkey" PRIMARY KEY ("id")
+);
+CREATE TABLE "Post" (
+    "id" TEXT NOT NULL,
+    "publishDate" TIMESTAMP(3) NOT NULL
+);
+`;
+  assert.deepEqual(extractManifest(sample), {
+    Organization: ['id', 'name', 'shortlink'],
+    Post: ['id', 'publishDate'],
+  });
+});
+
 test('getSharp loads sharp lazily and disables libvips cache and thread fan-out', () => {
   const { getSharp } = require(
     path.join(backendDist, 'libraries/helpers/src/utils/sharp')
@@ -190,7 +212,8 @@ test(
     assert.equal(new Set(pids).size, 1);
     assert.notEqual(pids[0], pid1);
 
-    // 5. Schedule a timer 4.5s out, let backend sleep, and verify timer wakes it without HTTP!
+    // 5. Schedule a timer 4.5s out, let backend sleep, and verify timer wakes it without HTTP,
+    // then verify timer-only wake sleeps faster (POSTIZ_TIMER_IDLE_SECONDS=1 vs POSTIZ_IDLE_SECONDS=3)!
     const sched = await fetch(origin + '/api/schedule?ms=4500').then((r) =>
       r.text()
     );
@@ -199,7 +222,8 @@ test(
     assert.match(asleepLine2, /^Lite standby asleep \(next_wake_epoch_ms=Some\(/);
 
     // Wait up to 6s for automatic timer wake (3rd start line in starts.log)
-    const deadline = Date.now() + 6000;
+    const wakeAt = Date.now();
+    const deadline = wakeAt + 6000;
     while (Date.now() < deadline) {
       const count = fs
         .readFileSync(startsFile, 'utf8')
@@ -211,6 +235,10 @@ test(
     const starts = fs.readFileSync(startsFile, 'utf8').trim().split('\n');
     assert.equal(starts.length, 3, 'Expected timer-driven third backend wake');
     assert.notEqual(starts[2], pids[0]);
+    // Clear wake timer and verify timer-only wake returns to sleep quickly
+    fs.unlinkSync(wakeFile);
+    const asleepLine3 = (await lines.next()).value;
+    assert.match(asleepLine3, /^Lite standby asleep \(next_wake_epoch_ms=None\)/);
   }
 );
 

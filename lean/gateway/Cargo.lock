@@ -377,6 +377,7 @@ dependencies = [
  "http-body",
  "hyper-util",
  "imagesize",
+ "libc",
  "tokio",
  "tower",
  "tower-http",
