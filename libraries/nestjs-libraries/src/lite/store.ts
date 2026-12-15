@@ -164,6 +164,7 @@ export class LiteStore {
     } = await this.db.query(
       `WITH pending AS (
          SELECT
+           s.name,
            o.function_name,
            CASE
              WHEN o.function_name = 'DBOS.sleep' AND o.output ~ '^[0-9]+$'
@@ -204,13 +205,24 @@ export class LiteStore {
              OR has_unconsumed_msg
              OR wake_at_epoch_ms IS NULL
              OR wake_at_epoch_ms <= $2) AS busy_pending,
-         (SELECT MIN(wake_at_epoch_ms) FROM pending
-          WHERE function_name = 'DBOS.sleep'
-            AND NOT has_unconsumed_msg
-            AND wake_at_epoch_ms IS NOT NULL) AS next_sleep,
+         (SELECT MIN(wake_at_epoch_ms) FROM pending p
+          WHERE p.function_name = 'DBOS.sleep'
+            AND NOT p.has_unconsumed_msg
+            AND p.wake_at_epoch_ms IS NOT NULL
+            AND (
+              p.name <> 'missingPostWorkflow'
+              OR EXISTS (
+                SELECT 1 FROM "Post" post
+                WHERE post.state = 'QUEUE'
+                  AND post."deletedAt" IS NULL
+                  AND post."parentPostId" IS NULL
+                  AND post."publishDate" >= (to_timestamp($3 / 1000.0) AT TIME ZONE 'UTC') - interval '2 days'
+                  AND post."publishDate" <= (to_timestamp(p.wake_at_epoch_ms / 1000.0) AT TIME ZONE 'UTC')
+              )
+            )) AS next_sleep,
          d.next_delayed
        FROM enqueued e, delayed d`,
-      [queue, threshold]
+      [queue, threshold, now]
     );
     const candidates = [row?.next_sleep, row?.next_delayed]
       .filter((v) => v !== null && v !== undefined)

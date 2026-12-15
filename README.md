@@ -1,10 +1,10 @@
 # Postiz Optimized
 
-**Always-on Lite uses 89.5% less idle RAM than upstream** (saving 2,183 MiB), and **opt-in Lite standby cuts idle RAM by 98.2%** (`2,440.3 → 43.7 MiB` asleep across Postiz + PostgreSQL, with the app container at `0.002%` CPU). The [distroless Lite image](CHANGELOG.md#distroless-lite-image-and-fast-timer-sleep) is **76.1% smaller** than the initial Lite build (`5.44 → 1.30 GB`), or **86.2% smaller** (`0.75 GB` / `751 MB`) when built without AI/Web3 (`POSTIZ_LITE_NO_AI=1`).
+**Always-on Lite uses 89.5% less idle RAM than upstream** (saving 2,183 MiB), and **opt-in Lite standby cuts idle RAM by 98.2%** (`2,440.3 → 43.7 MiB` asleep across Postiz + PostgreSQL, with the app container at `0.002%` CPU). The [distroless Lite image](CHANGELOG.md#bundled-distroless-lite-and-deferred-hourly-wakes) is **81.4% smaller** than the initial Lite build (`5.44 → 1.01 GB`), or **89.6% smaller** (`0.57 GB` / `566 MB`) when built without AI/Web3 (`POSTIZ_LITE_NO_AI=1`).
 
 ## Resource savings
 
-![Whole-stack medians. Idle RAM fell from 2,440.3 MiB upstream to 257.2 MiB with always-on Lite or 43.7 MiB with Lite standby while asleep, a 98.2% saving. Always-on Lite CPU fell from 2.10% to 0.75% of one core at idle and from 2.53% to 1.08% under light traffic, and asleep Lite standby drops the app container to 0.002% CPU. The distroless Lite image shrank from 5.44 GB to 1.30 GB (76.1%) by default or 0.75 GB (86.2%) with POSTIZ_LITE_NO_AI=1.](lean/benchmarks/resource-savings.svg)
+![Whole-stack medians. Idle RAM fell from 2,440.3 MiB upstream to 257.2 MiB with always-on Lite or 43.7 MiB with Lite standby while asleep, a 98.2% saving. Always-on Lite CPU fell from 2.10% to 0.75% of one core at idle and from 2.53% to 1.08% under light traffic, and asleep Lite standby drops the app container to 0.002% CPU. The distroless Lite image shrank from 5.44 GB to 1.01 GB (81.4%) by default or 0.57 GB (89.6%) with POSTIZ_LITE_NO_AI=1.](lean/benchmarks/resource-savings.svg)
 
 [Memory measurements](lean/README.md#idle-memory-benchmark) compare the nine-service upstream stack with [two-service always-on Lite](lean/benchmarks/on-demand-idle.csv) after opening the UI and [two-service Lite standby while asleep](lean/benchmarks/lite-standby-asleep.csv) (as well as the earlier [experimental PostgreSQL standby](lean/benchmarks/standby-idle-postgres.csv) at 68.1 MiB). The runs span different versions and schedulers. [CPU measurements](lean/benchmarks/lite-cpu-samples.csv) compare always-on Lite before and after queue notifications. Savings use unrounded medians.
 
