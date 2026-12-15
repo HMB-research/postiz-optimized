@@ -2,6 +2,15 @@
 
 [Compare total memory and CPU savings](README.md#resource-savings) across the measured deployments and workloads.
 
+## Bundled distroless Lite and deferred hourly wakes
+
+**December 15, 2026.** Added `esbuild` bundling for the Lite backend (`lean/lite-bundle.cjs`), deeper runtime `node_modules` pruning (`lean/lite-pack.cjs` + `lean/Dockerfile`), and smart standby wake deferral for `missingPostWorkflow` (`libraries/nestjs-libraries/src/lite/store.ts`).
+
+- **Image size:** fell from `1,297,076,815` to **`1,012,983,658` bytes (`1.01 GB`)** by default (**21.9% smaller** than the previous distroless build, **81.4% smaller** than the initial `5.44 GB` Lite build), and from `750,518,669` to **`566,485,503` bytes (`566 MB`)** with `--build-arg POSTIZ_LITE_NO_AI=1` (**24.5% smaller** than the previous build, **89.6% smaller** than the initial `5.44 GB` Lite build).
+- **What was cut:** `esbuild` collapses 4,252 backend + pure-JS dependency files into a single `15.3 MB` `main.js` bundle (keeping native, WASM/asset and lazy SDKs external), while `lite-pack.cjs` strips `sass`, duplicate Prisma WASM/edge builds (`~13.6 MB`), `superjson/src`, `.ts`/`.md` files, dev/profiling React builds, `@sentry/node-cpu-profiler`, `@vercel/og`, `swagger-ui-es-bundle`, and (`POSTIZ_LITE_NO_AI=1`) `shiki`/`@shikijs/*`.
+- **Deferred hourly wakes:** `LiteStore.idleStatus()` skips waking Node solely for `missingPostWorkflow`'s hourly sleep when no `QUEUE` post is due or overdue in `"Post"`, letting idle stacks sleep up to 24 hours between scheduled posts while still waking immediately for overdue `QUEUE` posts.
+- **Verification:** both `POSTIZ_LITE_NO_AI=0` (always-on) and `POSTIZ_LITE_NO_AI=1` (standby) passed end-to-end hardened verification (`user: 100:101`, `cap_drop: [ALL]`, no `/bin/sh`, `sharp`+`bcrypt`, `check.sh`, `lite-http.sh`, restart manifest check, persisted `/config/compile-cache`), plus all 67 Node tests and 5 Rust tests.
+
 ## Distroless Lite image and fast timer sleep
 
 **December 15, 2026.** Switched the Lite runtime image to **`gcr.io/distroless/cc-debian12`** (zero shell, direct Rust `postiz-gateway` entrypoint), removed the runtime `prisma` CLI in favor of build-time `/app/schema.sql` + `/app/schema-manifest.json` initialization/validation in `lean/lite.cjs`, persisted `NODE_COMPILE_CACHE` under `/config/compile-cache/<build_id>`, added `POSTIZ_TIMER_IDLE_SECONDS` (default `15 s`) for fast return-to-sleep after scheduled timer-only wakes, lazily loaded `viem/accounts` in `farcaster.provider.ts`, and added an optional `POSTIZ_LITE_NO_AI=1` build argument for deployments without built-in Copilot/MCP/Web3.

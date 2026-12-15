@@ -23,6 +23,8 @@ const isAiOrWeb3Package = (name) =>
   name === 'viem' ||
   name === 'ox' ||
   name === 'abitype' ||
+  name === 'shiki' ||
+  name.startsWith('@shikijs/') ||
   name.startsWith('@copilotkit/') ||
   name.startsWith('@mastra/') ||
   name.startsWith('@ag-ui/') ||
@@ -43,12 +45,32 @@ const skipPackage = (name) =>
   name === '@prisma/query-plan-executor' ||
   name === 'typescript' ||
   name === 'webpack' ||
+  name === 'sass' ||
   name === 'playwright' ||
   name === 'playwright-core' ||
   name === 'mysql2' ||
   name === 'better-sqlite3' ||
   name === 'sentry' ||
   name === '@sentry/bundler-plugins' ||
+  name === '@sentry/profiling-node' ||
+  name === '@sentry/node-cpu-profiler' ||
+  name === '@temporalio/worker' ||
+  name === '@temporalio/client' ||
+  name === 'nestjs-temporal-core' ||
+  name === '@nestjs/microservices' ||
+  name === '@nestjs/websockets' ||
+  name === '@nestjs/platform-fastify' ||
+  name.startsWith('@fastify/') ||
+  name === 'cache-manager' ||
+  name === 'pg-native' ||
+  name === 'pg-cloudflare' ||
+  name === 'fsevents' ||
+  name === 'canvas' ||
+  name === 'bufferutil' ||
+  name === 'utf-8-validate' ||
+  name === 'aws-sdk' ||
+  name === 'mock-aws-s3' ||
+  name === 'nock' ||
   name === 'oxc-parser' ||
   name.startsWith('@oxc-parser/') ||
   name.startsWith('@next/swc-') ||
@@ -84,14 +106,29 @@ function include(name, from = path.resolve('package.json'), optional = false) {
     include(peer, manifest, true);
 }
 
-for (const name of [
+const REQUIRED_BUNDLED_EXTERNALS = new Set([
+  '@prisma/client',
+  'sharp',
+  'bcrypt',
+  'pg',
+  '@dbos-inc/dbos-sdk',
   'next',
-  '@nestjs/platform-express',
-  'reflect-metadata',
-]) {
+  'pdfkit',
+  'isomorphic-dompurify',
+  'jsdom',
+  'googleapis',
+  'stripe',
+  'nodemailer',
+  '@nestjs/swagger',
+  'swagger-ui-dist',
+]);
+const backend = process.env.POSTIZ_LITE_BACKEND_DIR || 'apps/backend/dist';
+const bundledBackend = Boolean(process.env.POSTIZ_LITE_BACKEND_DIR);
+for (const name of bundledBackend
+  ? ['next']
+  : ['next', '@nestjs/platform-express', 'reflect-metadata']) {
   include(name);
 }
-const backend = 'apps/backend/dist';
 for (const file of fs.readdirSync(backend, { recursive: true })) {
   if (!file.endsWith('.js')) continue;
   if (
@@ -108,14 +145,17 @@ for (const file of fs.readdirSync(backend, { recursive: true })) {
   )) {
     if (/^[./]/.test(request) || isBuiltin(request)) continue;
     const name = packageName(request);
-    if (name === '@temporalio/worker' || name === 'nestjs-temporal-core')
-      continue;
+    if (name === '.prisma') continue;
     if (name === 'googleapis') {
       const api = /^googleapis\/build\/src\/apis\/(\w+)/.exec(request);
       if (!api) throw new Error(`Use a narrow Google API import: ${request}`);
       google.add(api[1]);
     }
-    include(name);
+    include(
+      name,
+      path.resolve('package.json'),
+      bundledBackend && !REQUIRED_BUNDLED_EXTERNALS.has(name)
+    );
   }
 }
 const frontend = 'apps/frontend/.next';
@@ -137,7 +177,17 @@ for (const file of fs.readdirSync(frontend, { recursive: true })) {
 }
 
 const skipFile = (file) =>
-  /\.(?:[cm]?js\.map|d\.[cm]?ts(?:\.map)?)$/.test(file) ||
+  /\.(?:[cm]?js\.map|d\.[cm]?ts(?:\.map)?|markdown|md)$/.test(file) ||
+  /(?:^|\/)[^/]+\.[cm]?tsx?$/.test(file) ||
+  /\/superjson\/src(?:\/|$)/.test(file) ||
+  /\/@prisma\/client\/runtime\/query_compiler_(?:fast|small)_bg\./.test(
+    file
+  ) ||
+  /\/@prisma\/client\/runtime\/wasm-compiler-edge\./.test(file) ||
+  /\/swagger-ui-dist\/swagger-ui-es-bundle/.test(file) ||
+  /\/react(?:-dom)?\/cjs\/.*(?:\.development\.js|\.profiling\.js)$/.test(
+    file
+  ) ||
   /\/@prisma\/studio-core\/dist\/(?:ui(?:\/|$)|metafile-.*\.json$)/.test(
     file
   ) ||
@@ -150,7 +200,7 @@ const skipFile = (file) =>
   /\/next\/dist\/(?:docs|esm|bundle-analyzer|next-devtools)(?:\/|$)/.test(
     file
   ) ||
-  /\/next\/dist\/compiled\/(?:react-dom-experimental|react-server-dom-webpack-experimental|react-server-dom-turbopack-experimental|babel|babel-packages|next-devtools|terser|postcss-preset-env|sass-loader|css-loader|style-loader|mini-css-extract-plugin|webpack-sources)(?:\/|$)/.test(
+  /\/next\/dist\/compiled\/(?:@vercel\/og|react-dom-experimental|react-server-dom-webpack-experimental|react-server-dom-turbopack-experimental|babel|babel-packages|next-devtools|terser|postcss-preset-env|sass-loader|css-loader|style-loader|mini-css-extract-plugin|webpack-sources)(?:\/|$)/.test(
     file
   ) ||
   /\/next\/dist\/compiled\/next-server\/.*(?:\.dev\.js|-experimental\.runtime\.)/.test(

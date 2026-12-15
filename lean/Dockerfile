@@ -51,12 +51,18 @@ RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/p
     pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs && \
     rm -f node_modules/.prisma/client/*.d.ts
 
+FROM servers AS lite-bundle
+ARG POSTIZ_LITE_NO_AI=0
+COPY lean/lite-bundle.cjs lean/
+RUN POSTIZ_LITE_NO_AI=$POSTIZ_LITE_NO_AI node lean/lite-bundle.cjs && \
+    rm -f node_modules/.prisma/client/query_compiler_fast_bg.wasm node_modules/.prisma/client/edge.js
+
 FROM production AS lite-dependencies
 ARG POSTIZ_LITE_NO_AI=0
 COPY lean/lite-pack.cjs lean/
-RUN --mount=type=bind,from=servers,source=/app/apps/backend/dist,target=/app/apps/backend/dist \
+RUN --mount=type=bind,from=lite-bundle,source=/app/lite-backend,target=/app/lite-backend \
     --mount=type=bind,from=frontend,source=/app/apps/frontend/.next,target=/app/apps/frontend/.next \
-    POSTIZ_LITE_NO_AI=$POSTIZ_LITE_NO_AI node lean/lite-pack.cjs
+    POSTIZ_LITE_BACKEND_DIR=/app/lite-backend POSTIZ_LITE_NO_AI=$POSTIZ_LITE_NO_AI node lean/lite-pack.cjs
 
 FROM node:22.23.4-bookworm-slim AS common
 WORKDIR /app
@@ -78,10 +84,10 @@ COPY --from=common /usr/local/bin/node /usr/local/bin/node
 COPY --from=frontend /app/apps/frontend/.next apps/frontend/.next/
 COPY --from=frontend /app/apps/frontend/public apps/frontend/public/
 COPY apps/frontend/package.json apps/frontend/next.config.js apps/frontend/
-COPY --from=servers /app/apps/backend/dist apps/backend/dist/
+COPY --from=lite-bundle /app/lite-backend/apps/backend/src/main.js apps/backend/dist/apps/backend/src/main.js
 COPY --from=servers /app/schema.sql /app/schema-manifest.json ./
 COPY --from=lite-dependencies /app/lite-runtime/node_modules node_modules/
-COPY --from=servers /app/node_modules/.prisma node_modules/.prisma/
+COPY --from=lite-bundle /app/node_modules/.prisma node_modules/.prisma/
 COPY --from=gateway /work/target/release/postiz-gateway /usr/local/bin/postiz-gateway
 COPY lean/lite.cjs ./
 CMD ["/usr/local/bin/postiz-gateway"]

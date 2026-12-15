@@ -258,11 +258,13 @@ test(
       'DROP SCHEMA IF EXISTS postiz_lite CASCADE; DROP SCHEMA IF EXISTS dbos CASCADE; CREATE SCHEMA postiz_lite;'
     );
     await pool.query(
-      `CREATE TABLE IF NOT EXISTS "Post" (
+      `DROP TABLE IF EXISTS "Post";
+       CREATE TABLE "Post" (
         id text PRIMARY KEY,
         "organizationId" text NOT NULL,
         "publishDate" timestamp NOT NULL,
         state text NOT NULL,
+        "parentPostId" text,
         "deletedAt" timestamp
       )`
     );
@@ -290,6 +292,9 @@ test(
         // Exercises DBOS.recv(..., timeout) where completed_at == started_at
         // and the real deadline is stored in operation_outputs.output.
         await condition(() => false, '2 hours');
+      },
+      missingPostWorkflow: async () => {
+        await sleep('1 minute');
       },
       busyWork: async () => {
         store._markBusy();
@@ -346,6 +351,40 @@ test(
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.equal(afterRecv.idle, true);
+
+    // Start missingPostWorkflow (sleeping 1m) while the only QUEUE post is 10m out ->
+    // standby must defer unnecessary missingPostWorkflow wakes and keep nextWakeEpochMs at dueMs (~10m).
+    await store.start('missingPostWorkflow', {
+      workflowId: 'missing_posts',
+      args: [],
+    });
+    let afterMissing;
+    for (let i = 0; i < 30; i++) {
+      afterMissing = await store.idleStatus(1000);
+      if (afterMissing.idle) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(afterMissing.idle, true);
+    assert.ok(
+      afterMissing.nextWakeEpochMs &&
+        Math.abs(afterMissing.nextWakeEpochMs - dueMs) < 2000,
+      `expected missingPostWorkflow wake to be deferred to ${dueMs}, got ${afterMissing.nextWakeEpochMs}`
+    );
+
+    // Insert an overdue QUEUE post -> missingPostWorkflow wake (~1m out) must now be honored
+    await pool.query(
+      `INSERT INTO "Post"(id, "organizationId", "publishDate", state)
+       VALUES ('p_overdue', 'org1', to_timestamp($1 / 1000.0) AT TIME ZONE 'UTC', 'QUEUE')`,
+      [Date.now() - 60_000]
+    );
+    const withOverdue = await store.idleStatus(1000);
+    assert.equal(withOverdue.idle, true);
+    assert.ok(
+      withOverdue.nextWakeEpochMs &&
+        withOverdue.nextWakeEpochMs < dueMs - 300_000,
+      `expected overdue post to honor missingPostWorkflow wake (< ${dueMs - 300_000}), got ${withOverdue.nextWakeEpochMs}`
+    );
+    await pool.query(`DELETE FROM "Post" WHERE id = 'p_overdue'`);
 
     // Start a 4s sleeping workflow -> once parked in DBOS.sleep, idle=true
     // with nextWakeEpochMs matching the ~4s sleep deadline (earlier than dueMs)
@@ -427,6 +466,7 @@ test(
             await s.launch(new Map(), {
               sleeper: async () => { await sleep('4 seconds'); },
               recvWaiter: async () => { await condition(() => false, '2 hours'); },
+              missingPostWorkflow: async () => { await sleep('1 minute'); },
               busyWork: async () => {},
               postWorkflowV112: async () => {},
             });
