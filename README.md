@@ -1,19 +1,20 @@
 # Postiz Optimized
 
-**Always-on Lite used 89.5% less idle RAM than upstream**, saving 2,183 MiB across the stack. The [Lite image](CHANGELOG.md#lite-runtime-footprint) is now **58.9% smaller** than the previous Lite build (5.44 → 2.24 GB).
+**Always-on Lite uses 89.5% less idle RAM than upstream** (saving 2,183 MiB), and **opt-in Lite standby cuts idle RAM by 98.2%** (`2,440.3 → 43.7 MiB` asleep across Postiz + PostgreSQL, with the app container at `0.002%` CPU). The [Lite image](CHANGELOG.md#lite-standby-and-image-shrink) is now **71.7% smaller** than the initial Lite build (`5.44 → 1.54 GB`, down 31.3% from `2.24 GB`).
 
 ## Resource savings
 
-![Whole-stack medians. Idle RAM fell from 2,440.3 MiB upstream to 257.2 MiB with Lite or 68.1 MiB in experimental standby, a 97.2% saving while asleep. Lite CPU fell from 2.10% to 0.75% of one core at idle and from 2.53% to 1.08% under light traffic. The Lite image shrank from 5.44 GB to 2.24 GB.](lean/benchmarks/resource-savings.svg)
+![Whole-stack medians. Idle RAM fell from 2,440.3 MiB upstream to 257.2 MiB with always-on Lite or 43.7 MiB with Lite standby while asleep, a 98.2% saving. Always-on Lite CPU fell from 2.10% to 0.75% of one core at idle and from 2.53% to 1.08% under light traffic, and asleep Lite standby drops the app container to 0.002% CPU. The Lite image shrank from 5.44 GB to 1.54 GB.](lean/benchmarks/resource-savings.svg)
 
-[Memory measurements](lean/README.md#idle-memory-benchmark) compare the nine-service upstream stack with [two-service Lite](lean/benchmarks/on-demand-idle.csv) after opening the UI and with a separate [experimental stack while asleep](lean/benchmarks/standby-idle-postgres.csv). The runs span different versions and schedulers. [CPU measurements](lean/benchmarks/lite-cpu-samples.csv) compare Lite before and after queue notifications. Savings use unrounded medians.
+[Memory measurements](lean/README.md#idle-memory-benchmark) compare the nine-service upstream stack with [two-service always-on Lite](lean/benchmarks/on-demand-idle.csv) after opening the UI and [two-service Lite standby while asleep](lean/benchmarks/lite-standby-asleep.csv) (as well as the earlier [experimental PostgreSQL standby](lean/benchmarks/standby-idle-postgres.csv) at 68.1 MiB). The runs span different versions and schedulers. [CPU measurements](lean/benchmarks/lite-cpu-samples.csv) compare always-on Lite before and after queue notifications. Savings use unrounded medians.
 
-These short local tests had no connected channels. Allow extra capacity for startup, media processing and publishing. [Optional AI/MCP isolation](lean/README.md#optional-aimcp-worker) releases memory between sessions but needs more RAM while active. See the [changelog](CHANGELOG.md) for workloads, timing and trade-offs.
+These short local tests had no connected channels. Allow extra capacity for startup, media processing and publishing. [Optional Lite standby](lean/README.md#optional-lite-standby) releases Node between UI/API visits and scheduled DBOS deadlines (adding ~1.4–1.9 s cold wake latency). [Optional AI/MCP isolation](lean/README.md#optional-aimcp-worker) releases memory between sessions but needs more RAM while active. See the [changelog](CHANGELOG.md) for workloads, timing and trade-offs.
 
 ## Choose a deployment
 
 - **Always-on Lite** — [Run the two-container stack](lean/README.md#postiz-lite) on a fresh database. The DBOS workflow adapter needs provider validation.
-- **Intermittent use** — [Enable standby](lean/README.md#standby-for-intermittent-use) to release idle processes. Standby adds wake-up latency and uses Temporal or the experimental PostgreSQL scheduler. [Compare awake memory and wake-up latency](CHANGELOG.md#2026-12-12--optional-standby-for-intermittent-use).
+- **Lite with standby** — [Set `POSTIZ_IDLE_SECONDS`](lean/README.md#optional-lite-standby) on Lite to drop the two-container stack to ~44–50 MiB while asleep, serving static/media assets directly from `postiz-gateway` and waking automatically before scheduled posts or on dynamic requests.
+- **Intermittent use (Temporal / PostgreSQL dispatcher)** — [Enable standby](lean/README.md#standby-for-intermittent-use) to release idle processes on the Temporal or experimental PostgreSQL scheduler. [Compare awake memory and wake-up latency](CHANGELOG.md#2026-12-12--optional-standby-for-intermittent-use).
 - **Source build** — [Build the optimized image](lean/README.md#build-from-source) with Temporal or try the experimental PostgreSQL scheduler on a fresh instance.
 - **New installation** — [Run the four-service stack](lean/README.md#new-installation-only) with Postiz, Redis, Temporal and one PostgreSQL server. Temporal uses PostgreSQL for workflow search.
 - **Existing deployment** — [Try the launcher override](lean/README.md#existing-installation) to remove idle processes while keeping your current databases and search index.

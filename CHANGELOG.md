@@ -2,6 +2,14 @@
 
 [Compare total memory and CPU savings](README.md#resource-savings) across the measured deployments and workloads.
 
+## Lite standby and image shrink
+
+**December 15, 2026.** Added opt-in **Lite standby** (`POSTIZ_IDLE_SECONDS`, default `0` = always-on), lazy-loaded `sharp` (with libvips cache disabled and concurrency capped at `1`), gated Next.js production sourcemaps and `@sentry/nextjs/config` behind `SENTRY_AUTH_TOKEN`, switched Swagger to its lazy document factory, and trimmed non-PostgreSQL/build-only files from the Lite image.
+
+- **Image size:** fell from `2,236,573,331` to `1,535,850,500` bytes (**31.3% smaller** than the previous Lite build, **71.7% smaller** than the initial `5.44 GB` Lite build).
+- **Lite standby asleep:** whole-stack local median fell to **`43.7 MiB`** (`postiz` `16.9 MiB` + `postgres` `26.8 MiB`, **98.2% less idle RAM than upstream**), with the `postiz` container at **`0.002%` of one core** ([raw samples](lean/benchmarks/lite-standby-asleep.csv)). Static/public assets (`/logo.svg`) served in `0.86 ms` while asleep without waking Node. Cold wake took `2.28 s` first wake and `1.91 s` with `NODE_COMPILE_CACHE` warm; first `/auth` render fell from `2.18 s` to `1.15 s` (`1.01 s` on cached wake).
+- **Scheduled tasks across standby:** `postiz-gateway` reads active-workflow state and the earliest `DELAYED` (`delay_until_epoch_ms`) or parked `DBOS.sleep` (`completed_at_epoch_ms`) deadline over a private `0600` Unix control socket before stopping Node, wakes Node `POSTIZ_WAKE_LEAD_SECONDS` (default `20 s`) early, and undoes the planned shutdown's `recovery_attempts` increment on parked `DBOS.sleep` workflows so long-lived maintenance workflows do not hit DBOS's 100-attempt crash dead-letter limit.
+
 ## Lite runtime footprint
 
 **December 13, 2026.** The Lite image fell from 5,436,202,441 to 2,236,483,368 bytes (**58.9% smaller**, Docker image inspect `Size`), not a 58.9% RAM saving. Lite now packages traced runtime dependencies instead of the full production workspace. Google sign-in loads the OAuth module directly. The standard runtime still ships its full dependency tree.
