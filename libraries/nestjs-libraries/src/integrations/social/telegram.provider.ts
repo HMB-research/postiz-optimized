@@ -114,13 +114,14 @@ export class TelegramProvider extends SocialAbstract implements SocialProvider {
       message: 'message' in update ? update.message : undefined,
       channel_post: 'channel_post' in update ? update.channel_post : undefined,
     }));
+    const isConnect = (text?: string) =>
+      text?.replace(/^\/connect@\w+ /, '/connect ') ===
+      `/connect ${query.word}`;
     //message.text is for groups, channel_post.text is for channels
     const match = res.find(
       (p) =>
-        (p?.message?.text === `/connect ${query.word}` &&
-          p?.message?.chat?.id) ||
-        (p?.channel_post?.text === `/connect ${query.word}` &&
-          p?.channel_post?.chat?.id)
+        (isConnect(p?.message?.text) && p?.message?.chat?.id) ||
+        (isConnect(p?.channel_post?.text) && p?.channel_post?.chat?.id)
     );
     if (!match && res.length) {
       console.log(

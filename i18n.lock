@@ -596,6 +596,8 @@ checksums:
     billing_downgrade: 91f6c79623592b9dc186159b3b665b65
     billing_switch_to_yearly: 4c70dcc918ed45af62c8374117aa1a16
     billing_switch_to_monthly: dc4ca8b36aa6d3b6fef9a65c9ade75cf
+    billing_team_members_lose_access: e8e0bc10aea9b993063ba0808612ac3a
+    billing_yearly_to_monthly_credit: ab8f17f299faa01a2a387c1a6243782b
     billing_purchase: 8047e4f1fa2c312dde88dc0f7003eb4b
     billing_downgrade_on: 23e133b7c3a3098b7a27d3b304708e32
     billing_payment_method: 84bb851608b200dc843c7801218ca039
@@ -957,6 +959,7 @@ checksums:
     connect_link_expired: f536192f63445c31ddf1ac9ce2bf343c
     connect_link_expired_description: 5171dc0e2b33e37c1d570c8ec332d641
     label_made_with_ai: 2802faf2fece45bea413db4008f61bb1
+    label_paid_partnership: 523f5c8a7c22bd7971f7d8cc46c0b44a
     youtube_made_with_ai: c855dc83c510abfb1f773a0ee7c4d15e
     back_to_postiz: 2c345531696b5e9868c6598c769b275b
     not_selectable_page_not_granted_to_postiz: b316de8fbb94acdaae87f8d5f2f78a13
@@ -1154,3 +1157,14 @@ checksums:
     tiktok_music_preview_unavailable: 5a96edd920b6cde71032b178decdc71b
     instagram_audio_preview_unavailable: 5a96edd920b6cde71032b178decdc71b
     billing_cancel_unpaid_confirmation: afc5520e1d1336c4da720f773351f6a5
+    reconnect_suggested: 1fd10c8df1ac4eafaa633c86d22a306f
+    reconnect_suggested_title: e78f45f7aa3c65645b6788c1e2c3ff4c
+    reconnect_suggested_description: d4666f4265414eccb9763a87d4191124
+    reconnect_for_updates: 85d387a6729bd40c1c9233289228e65f
+    impersonating: 94c9381c5146e350ba4d4a172f42d27f
+    impersonated_user: b9195c3b427628c2400b8b84564e79cc
+    email: e7f34943a0c2fb849db1839ff6ef5cb5
+    organization: 3dc8489af7e74121f65ce6d9677bc94d
+    role: 53743bbb6ca938f5b893552e839d067f
+    plan: c6a08c771f97d86b02cf10d8f5f2d788
+    auth_method: 892a8e3fd87c44bf68197efe53f84555
