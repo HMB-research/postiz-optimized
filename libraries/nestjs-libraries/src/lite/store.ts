@@ -114,24 +114,36 @@ export class LiteStore {
     await this.dispatch?.close();
     await DBOS.shutdown({ workflowCompletionTimeoutMS: 1000 });
     if (this.standbySleep) {
-      // Planned standby sleep interrupts parked DBOS.sleep workflows; undo
-      // one recovery attempt so the next wake does not exhaust DBOS's
-      // 100-attempt crash dead-letter limit over days of sleep/wake cycles.
+      // Planned standby sleep interrupts parked DBOS.sleep / DBOS.recv-timeout
+      // workflows; undo one recovery attempt so the next wake does not exhaust
+      // DBOS's 100-attempt crash dead-letter limit over days of sleep/wake cycles.
+      // DBOS.recv writes its timeout marker as DBOS.sleep with completed_at ==
+      // started_at and stores the real wake deadline in output (epoch ms).
       await this.owner.query(
         `UPDATE dbos.workflow_status s
          SET recovery_attempts = GREATEST(0, COALESCE(recovery_attempts, 1) - 1)
          WHERE s.application_name = $1
            AND s.status = 'PENDING'
+           AND NOT EXISTS (
+             SELECT 1 FROM dbos.notifications n
+             WHERE n.destination_uuid = s.workflow_uuid AND n.consumed = false
+           )
            AND EXISTS (
              SELECT 1 FROM (
-               SELECT function_name, completed_at_epoch_ms
+               SELECT
+                 function_name,
+                 CASE
+                   WHEN function_name = 'DBOS.sleep' AND output ~ '^[0-9]+$'
+                     THEN GREATEST(COALESCE(completed_at_epoch_ms, 0), output::bigint)
+                   ELSE completed_at_epoch_ms
+                 END AS wake_at_epoch_ms
                FROM dbos.operation_outputs o
                WHERE o.workflow_uuid = s.workflow_uuid
                ORDER BY o.function_id DESC
                LIMIT 1
              ) last_op
              WHERE last_op.function_name = 'DBOS.sleep'
-               AND last_op.completed_at_epoch_ms > $2
+               AND last_op.wake_at_epoch_ms > $2
            )`,
         [queue, Date.now()]
       );
@@ -151,10 +163,20 @@ export class LiteStore {
       rows: [row],
     } = await this.db.query(
       `WITH pending AS (
-         SELECT o.function_name, o.completed_at_epoch_ms
+         SELECT
+           o.function_name,
+           CASE
+             WHEN o.function_name = 'DBOS.sleep' AND o.output ~ '^[0-9]+$'
+               THEN GREATEST(COALESCE(o.completed_at_epoch_ms, 0), o.output::bigint)
+             ELSE o.completed_at_epoch_ms
+           END AS wake_at_epoch_ms,
+           EXISTS (
+             SELECT 1 FROM dbos.notifications n
+             WHERE n.destination_uuid = s.workflow_uuid AND n.consumed = false
+           ) AS has_unconsumed_msg
          FROM dbos.workflow_status s
          LEFT JOIN LATERAL (
-           SELECT function_name, completed_at_epoch_ms
+           SELECT function_name, completed_at_epoch_ms, output
            FROM dbos.operation_outputs
            WHERE workflow_uuid = s.workflow_uuid
            ORDER BY function_id DESC
@@ -179,11 +201,13 @@ export class LiteStore {
          e.has_enqueued,
          (SELECT COUNT(*)::int FROM pending
           WHERE function_name IS DISTINCT FROM 'DBOS.sleep'
-             OR completed_at_epoch_ms IS NULL
-             OR completed_at_epoch_ms <= $2) AS busy_pending,
-         (SELECT MIN(completed_at_epoch_ms) FROM pending
+             OR has_unconsumed_msg
+             OR wake_at_epoch_ms IS NULL
+             OR wake_at_epoch_ms <= $2) AS busy_pending,
+         (SELECT MIN(wake_at_epoch_ms) FROM pending
           WHERE function_name = 'DBOS.sleep'
-            AND completed_at_epoch_ms IS NOT NULL) AS next_sleep,
+            AND NOT has_unconsumed_msg
+            AND wake_at_epoch_ms IS NOT NULL) AS next_sleep,
          d.next_delayed
        FROM enqueued e, delayed d`,
       [queue, threshold]

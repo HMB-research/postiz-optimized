@@ -2,6 +2,15 @@
 
 [Compare total memory and CPU savings](README.md#resource-savings) across the measured deployments and workloads.
 
+## Distroless Lite image and fast timer sleep
+
+**December 15, 2026.** Switched the Lite runtime image to **`gcr.io/distroless/cc-debian12`** (zero shell, direct Rust `postiz-gateway` entrypoint), removed the runtime `prisma` CLI in favor of build-time `/app/schema.sql` + `/app/schema-manifest.json` initialization/validation in `lean/lite.cjs`, persisted `NODE_COMPILE_CACHE` under `/config/compile-cache/<build_id>`, added `POSTIZ_TIMER_IDLE_SECONDS` (default `15 s`) for fast return-to-sleep after scheduled timer-only wakes, lazily loaded `viem/accounts` in `farcaster.provider.ts`, and added an optional `POSTIZ_LITE_NO_AI=1` build argument for deployments without built-in Copilot/MCP/Web3.
+
+- **Image size:** fell from `1,535,850,500` to **`1,297,076,815` bytes (`1.30 GB`)** by default (**15.5% smaller** than the previous Lite build, **76.1% smaller** than the initial `5.44 GB` Lite build), and to **`750,518,669` bytes (`751 MB`)** with `--build-arg POSTIZ_LITE_NO_AI=1` (**51.1% smaller** than the previous Lite build, **86.2% smaller** than the initial `5.44 GB` Lite build).
+- **Hardened distroless verification:** both `POSTIZ_LITE_NO_AI=0` (always-on) and `POSTIZ_LITE_NO_AI=1` (standby) images passed end-to-end verification under `user: "100:101"`, `cap_drop: [ALL]`, `no-new-privileges:true`, with `/bin/sh` absent, `sharp` and `bcrypt` verified on `cc-debian12`, fresh-DB init and restart manifest validation passing, and `/config/compile-cache/<build_id>` persisting across container restarts. In local standby verification, `distroless-lean` settled at `896 KiB` (`postiz`, `0.00%` CPU, `2` PIDs) + `23.9 MiB` (`postgres`) while asleep, with cached cold wake at `1.14 s` (API) and `0.49 s` (first `/auth`).
+- **Standby `DBOS.recv` deadline fix:** `LiteStore.idleStatus()` and `close()` now read the real wake deadline from `dbos.operation_outputs.output` (when `DBOS.recv` writes `completed_at_epoch_ms == started_at_epoch_ms`, such as `digestEmailWorkflowV2`) and guard against unconsumed `dbos.notifications`, so long-running `DBOS.recv` waiters no longer prevent standby sleep or leak `recovery_attempts`.
+- **Tests:** all 67 Node tests and 5 Rust gateway tests passed.
+
 ## Lite standby and image shrink
 
 **December 15, 2026.** Added opt-in **Lite standby** (`POSTIZ_IDLE_SECONDS`, default `0` = always-on), lazy-loaded `sharp` (with libvips cache disabled and concurrency capped at `1`), gated Next.js production sourcemaps and `@sentry/nextjs/config` behind `SENTRY_AUTH_TOKEN`, switched Swagger to its lazy document factory, and trimmed non-PostgreSQL/build-only files from the Lite image.

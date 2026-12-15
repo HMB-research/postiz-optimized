@@ -16,10 +16,47 @@ use tokio::{
 #[derive(Clone, Debug)]
 pub struct StandbyConfig {
     pub idle_duration: Duration,
+    pub timer_idle_duration: Duration,
     pub wake_lead_ms: u64,
     pub command: String,
     pub args: Vec<String>,
     pub workdir: Option<PathBuf>,
+    pub compile_cache: Option<PathBuf>,
+}
+
+pub fn resolve_compile_cache() -> Option<PathBuf> {
+    if let Ok(explicit) = env::var("NODE_COMPILE_CACHE") {
+        let trimmed = explicit.trim();
+        return (!trimmed.is_empty()).then(|| PathBuf::from(trimmed));
+    }
+    let build_id = fs::read_to_string("/app/apps/frontend/.next/BUILD_ID")
+        .ok()
+        .map(|s| {
+            s.trim()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .collect::<String>()
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "default".into());
+    let config_base = Path::new("/config/compile-cache");
+    if Path::new("/config").is_dir() && fs::create_dir_all(config_base).is_ok() {
+        let target = config_base.join(&build_id);
+        if fs::create_dir_all(&target).is_ok() {
+            // Remove stale compile caches from earlier image builds.
+            if let Ok(entries) = fs::read_dir(config_base) {
+                for entry in entries.flatten() {
+                    if entry.file_name().to_string_lossy() != build_id {
+                        let _ = fs::remove_dir_all(entry.path());
+                    }
+                }
+            }
+            return Some(target);
+        }
+    }
+    let fallback = env::temp_dir().join("postiz-compile-cache");
+    let _ = fs::create_dir_all(&fallback);
+    Some(fallback)
 }
 
 impl StandbyConfig {
@@ -37,6 +74,21 @@ impl StandbyConfig {
         if seconds > 86_400 {
             return Err("POSTIZ_IDLE_SECONDS must be between 0 and 86400".into());
         }
+        let timer_seconds: u64 = match env::var("POSTIZ_TIMER_IDLE_SECONDS") {
+            Ok(v) if !v.trim().is_empty() => {
+                let n: u64 = v
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("Invalid POSTIZ_TIMER_IDLE_SECONDS: {v}"))?;
+                if !(1..=86_400).contains(&n) {
+                    return Err(
+                        "POSTIZ_TIMER_IDLE_SECONDS must be between 1 and 86400".into(),
+                    );
+                }
+                n.min(seconds)
+            }
+            _ => 15u64.min(seconds),
+        };
         let lead_secs: u64 = match env::var("POSTIZ_WAKE_LEAD_SECONDS") {
             Ok(v) if !v.trim().is_empty() => {
                 let n: u64 = v
@@ -50,28 +102,33 @@ impl StandbyConfig {
             }
             _ => 20,
         };
-        let (command, args, workdir) = if let Ok(script) = env::var("POSTIZ_BACKEND_TEST_SCRIPT") {
-            (
-                env::var("POSTIZ_BACKEND_BIN").unwrap_or_else(|_| "node".into()),
-                vec![script],
-                None,
-            )
-        } else {
-            (
-                "node".into(),
-                vec![
-                    "--optimize-for-size".into(),
-                    "dist/apps/backend/src/main.js".into(),
-                ],
-                Some(PathBuf::from("/app/apps/backend")),
-            )
-        };
+        let (command, args, workdir, compile_cache) =
+            if let Ok(script) = env::var("POSTIZ_BACKEND_TEST_SCRIPT") {
+                (
+                    env::var("POSTIZ_BACKEND_BIN").unwrap_or_else(|_| "node".into()),
+                    vec![script],
+                    None,
+                    None,
+                )
+            } else {
+                (
+                    "node".into(),
+                    vec![
+                        "--optimize-for-size".into(),
+                        "dist/apps/backend/src/main.js".into(),
+                    ],
+                    Some(PathBuf::from("/app/apps/backend")),
+                    resolve_compile_cache(),
+                )
+            };
         Ok(Some(Self {
             idle_duration: Duration::from_secs(seconds),
+            timer_idle_duration: Duration::from_secs(timer_seconds),
             wake_lead_ms: lead_secs * 1000,
             command,
             args,
             workdir,
+            compile_cache,
         }))
     }
 }
@@ -85,11 +142,18 @@ enum Mode {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WakeReason {
+    Http,
+    Timer,
+}
+
 struct Inner {
     mode: Mode,
     in_flight: usize,
     last_activity: Instant,
     wake_requested: bool,
+    wake_reason: WakeReason,
 }
 
 pub struct Supervisor {
@@ -124,6 +188,7 @@ impl Supervisor {
                 in_flight: 0,
                 last_activity: Instant::now(),
                 wake_requested: false,
+                wake_reason: WakeReason::Http,
             }),
             state_tx,
             wake_notify: Notify::new(),
@@ -143,6 +208,7 @@ impl Supervisor {
         loop {
             let mode = {
                 let mut guard = self.inner.lock().unwrap();
+                guard.wake_reason = WakeReason::Http;
                 match guard.mode {
                     Mode::Running => {
                         guard.in_flight += 1;
@@ -219,6 +285,9 @@ async fn spawn_and_wait_ready(
         .kill_on_drop(true);
     if let Some(dir) = &config.workdir {
         cmd.current_dir(dir);
+    }
+    if let Some(cache) = &config.compile_cache {
+        cmd.env("NODE_COMPILE_CACHE", cache);
     }
     let mut child = cmd
         .spawn()
@@ -329,7 +398,7 @@ async fn run_loop(
         }
     }
     let _cleanup = Cleanup(dir);
-    let check_interval = (config.idle_duration / 2)
+    let check_interval = (config.timer_idle_duration.min(config.idle_duration) / 2)
         .clamp(Duration::from_millis(250), Duration::from_secs(2));
 
     loop {
@@ -365,9 +434,13 @@ async fn run_loop(
                 _ = tokio::time::sleep(check_interval) => {
                     let maybe_idle = {
                         let guard = sup.inner.lock().unwrap();
+                        let required = match guard.wake_reason {
+                            WakeReason::Http => config.idle_duration,
+                            WakeReason::Timer => config.timer_idle_duration,
+                        };
                         guard.in_flight == 0
                             && !guard.wake_requested
-                            && guard.last_activity.elapsed() >= config.idle_duration
+                            && guard.last_activity.elapsed() >= required
                     };
                     if !maybe_idle {
                         continue;
@@ -380,10 +453,14 @@ async fn run_loop(
                     }
                     let should_stop = {
                         let mut guard = sup.inner.lock().unwrap();
+                        let required = match guard.wake_reason {
+                            WakeReason::Http => config.idle_duration,
+                            WakeReason::Timer => config.timer_idle_duration,
+                        };
                         if guard.mode == Mode::Running
                             && guard.in_flight == 0
                             && !guard.wake_requested
-                            && guard.last_activity.elapsed() >= config.idle_duration
+                            && guard.last_activity.elapsed() >= required
                         {
                             guard.mode = Mode::Stopping;
                             true
@@ -414,6 +491,7 @@ async fn run_loop(
                 let mut guard = sup.inner.lock().unwrap();
                 if guard.wake_requested {
                     guard.wake_requested = false;
+                    guard.wake_reason = WakeReason::Http;
                     true
                 } else {
                     false
@@ -427,6 +505,7 @@ async fn run_loop(
                     let wake_at = ts.saturating_sub(config.wake_lead_ms);
                     let now = now_epoch_ms();
                     if now >= wake_at {
+                        sup.inner.lock().unwrap().wake_reason = WakeReason::Timer;
                         break;
                     }
                     Duration::from_millis((wake_at - now).min(60_000))

@@ -341,6 +341,25 @@ async fn main() -> std::io::Result<()> {
         }
         std::process::exit(1);
     }
+    // Container entrypoint mode (distroless, no shell): run DB/schema bootstrap
+    // before serving and supervise Node in either standby or always-on mode.
+    let container_boot = env::var("POSTIZ_GATEWAY_LISTEN").is_err()
+        && env::var("POSTIZ_GATEWAY_PROXY_ONLY").is_err();
+    if container_boot {
+        if env::var("POSTIZ_SCHEDULER").as_deref() != Ok("dbos") {
+            eprintln!("POSTIZ_SCHEDULER must be set to dbos");
+            std::process::exit(1);
+        }
+        let status = tokio::process::Command::new("node")
+            .arg("/app/lite.cjs")
+            .current_dir("/app")
+            .status()
+            .await?;
+        if !status.success() {
+            eprintln!("Lite startup check failed ({status})");
+            std::process::exit(status.code().unwrap_or(1));
+        }
+    }
     let standby_cfg = match standby::StandbyConfig::from_env() {
         Ok(cfg) => cfg,
         Err(err) => {
@@ -354,6 +373,18 @@ async fn main() -> std::io::Result<()> {
         (Some(sup), Some(handle))
     } else {
         (None, None)
+    };
+    let mut always_on_child = if container_boot && supervisor.is_none() {
+        let mut cmd = tokio::process::Command::new("node");
+        cmd.args(["--optimize-for-size", "dist/apps/backend/src/main.js"])
+            .current_dir("/app/apps/backend")
+            .kill_on_drop(true);
+        if let Some(cache) = standby::resolve_compile_cache() {
+            cmd.env("NODE_COMPILE_CACHE", cache);
+        }
+        Some(cmd.spawn()?)
+    } else {
+        None
     };
     let client = Client::builder(TokioExecutor::new())
         .pool_idle_timeout(Duration::from_secs(5))
@@ -429,6 +460,54 @@ async fn main() -> std::io::Result<()> {
         if let Some(err) = exit_err {
             eprintln!("{err}");
             std::process::exit(1);
+        }
+        return Ok(());
+    }
+
+    if let Some(mut child) = always_on_child.take() {
+        let (stop_server_tx, mut stop_server_rx) = watch::channel(false);
+        let server = std::future::IntoFuture::into_future(
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async move {
+                let _ = stop_server_rx.changed().await;
+            }),
+        );
+        tokio::pin!(server);
+        let exit_code = tokio::select! {
+            res = &mut server => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                if res.is_ok() { 0 } else { 1 }
+            }
+            status = child.wait() => {
+                let _ = stop_server_tx.send(true);
+                let _ = server.await;
+                eprintln!("Backend exited ({status:?})");
+                1
+            }
+            _ = shutdown_signal() => {
+                let _ = stop_server_tx.send(true);
+                let _ = server.await;
+                #[cfg(unix)]
+                if let Some(pid) = child.id() {
+                    // Forward SIGTERM so Nest/DBOS can shut down cleanly before SIGKILL.
+                    unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+                }
+                if tokio::time::timeout(Duration::from_secs(25), child.wait())
+                    .await
+                    .is_err()
+                {
+                    let _ = child.kill().await;
+                    let _ = child.wait().await;
+                }
+                0
+            }
+        };
+        if exit_code != 0 {
+            std::process::exit(exit_code);
         }
         return Ok(());
     }

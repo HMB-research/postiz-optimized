@@ -10,6 +10,28 @@ const { Pool } = require('pg');
 const root = path.resolve(__dirname, '../..');
 const backendDist = path.join(root, 'apps/backend/dist');
 
+test('extractManifest parses Prisma DDL tables and columns accurately', () => {
+  const { extractManifest } = require(path.join(root, 'lean/lite-schema.cjs'));
+  const sample = `
+-- CreateTable
+CREATE TABLE "Organization" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "shortlink" "ShortLinkPreference" NOT NULL DEFAULT 'ASK',
+
+    CONSTRAINT "Organization_pkey" PRIMARY KEY ("id")
+);
+CREATE TABLE "Post" (
+    "id" TEXT NOT NULL,
+    "publishDate" TIMESTAMP(3) NOT NULL
+);
+`;
+  assert.deepEqual(extractManifest(sample), {
+    Organization: ['id', 'name', 'shortlink'],
+    Post: ['id', 'publishDate'],
+  });
+});
+
 test('getSharp loads sharp lazily and disables libvips cache and thread fan-out', () => {
   const { getSharp } = require(
     path.join(backendDist, 'libraries/helpers/src/utils/sharp')
@@ -190,7 +212,8 @@ test(
     assert.equal(new Set(pids).size, 1);
     assert.notEqual(pids[0], pid1);
 
-    // 5. Schedule a timer 4.5s out, let backend sleep, and verify timer wakes it without HTTP!
+    // 5. Schedule a timer 4.5s out, let backend sleep, and verify timer wakes it without HTTP,
+    // then verify timer-only wake sleeps faster (POSTIZ_TIMER_IDLE_SECONDS=1 vs POSTIZ_IDLE_SECONDS=3)!
     const sched = await fetch(origin + '/api/schedule?ms=4500').then((r) =>
       r.text()
     );
@@ -199,7 +222,8 @@ test(
     assert.match(asleepLine2, /^Lite standby asleep \(next_wake_epoch_ms=Some\(/);
 
     // Wait up to 6s for automatic timer wake (3rd start line in starts.log)
-    const deadline = Date.now() + 6000;
+    const wakeAt = Date.now();
+    const deadline = wakeAt + 6000;
     while (Date.now() < deadline) {
       const count = fs
         .readFileSync(startsFile, 'utf8')
@@ -211,6 +235,10 @@ test(
     const starts = fs.readFileSync(startsFile, 'utf8').trim().split('\n');
     assert.equal(starts.length, 3, 'Expected timer-driven third backend wake');
     assert.notEqual(starts[2], pids[0]);
+    // Clear wake timer and verify timer-only wake returns to sleep quickly
+    fs.unlinkSync(wakeFile);
+    const asleepLine3 = (await lines.next()).value;
+    assert.match(asleepLine3, /^Lite standby asleep \(next_wake_epoch_ms=None\)/);
   }
 );
 
@@ -243,7 +271,7 @@ test(
     const { LiteStore } = require(
       path.join(backendDist, 'libraries/nestjs-libraries/src/lite/store')
     );
-    const { sleep } = require(
+    const { sleep, condition } = require(
       path.join(backendDist, 'libraries/nestjs-libraries/src/lite/runtime')
     );
     const store = new LiteStore(pool, dbUrl, 'test-secret-0123456789abcdef');
@@ -257,6 +285,11 @@ test(
     const workflows = {
       sleeper: async () => {
         await sleep('4 seconds');
+      },
+      recvWaiter: async () => {
+        // Exercises DBOS.recv(..., timeout) where completed_at == started_at
+        // and the real deadline is stored in operation_outputs.output.
+        await condition(() => false, '2 hours');
       },
       busyWork: async () => {
         store._markBusy();
@@ -302,6 +335,18 @@ test(
     releaseBusy();
     await store.handle('busy_1').result();
 
+    // Start a DBOS.recv(..., 2h) workflow (like digestEmailWorkflowV2) -> must
+    // still report idle=true because its real deadline is in output (2h out),
+    // even though completed_at_epoch_ms equals started_at_epoch_ms.
+    await store.start('recvWaiter', { workflowId: 'recv_1', args: [] });
+    let afterRecv;
+    for (let i = 0; i < 30; i++) {
+      afterRecv = await store.idleStatus(1000);
+      if (afterRecv.idle) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(afterRecv.idle, true);
+
     // Start a 4s sleeping workflow -> once parked in DBOS.sleep, idle=true
     // with nextWakeEpochMs matching the ~4s sleep deadline (earlier than dueMs)
     const sleepStart = Date.now();
@@ -321,26 +366,42 @@ test(
     );
 
     // Planned standby sleep must not increment recovery_attempts on parked sleepers
+    // or DBOS.recv-timeout waiters.
     const {
       rows: [beforeStandby],
     } = await pool.query(
       `SELECT recovery_attempts FROM dbos.workflow_status
        WHERE workflow_uuid = (SELECT run FROM postiz_lite.runs WHERE id = 'sleep_1')`
     );
+    const {
+      rows: [beforeRecv],
+    } = await pool.query(
+      `SELECT recovery_attempts FROM dbos.workflow_status
+       WHERE workflow_uuid = (SELECT run FROM postiz_lite.runs WHERE id = 'recv_1')`
+    );
     store.markStandbySleep();
     await store.close();
 
-    // Verify recovery_attempts was decremented for the parked sleeper, then
-    // launch a fresh child process (like real standby wake) to finish sleep_1.
+    // Verify recovery_attempts was decremented for both parked sleeper and recv waiter
     const {
       rows: [whileAsleep],
     } = await pool.query(
       `SELECT recovery_attempts FROM dbos.workflow_status
        WHERE workflow_uuid = (SELECT run FROM postiz_lite.runs WHERE id = 'sleep_1')`
     );
+    const {
+      rows: [recvAsleep],
+    } = await pool.query(
+      `SELECT recovery_attempts FROM dbos.workflow_status
+       WHERE workflow_uuid = (SELECT run FROM postiz_lite.runs WHERE id = 'recv_1')`
+    );
     assert.equal(
       Number(whileAsleep.recovery_attempts),
       Math.max(0, Number(beforeStandby.recovery_attempts) - 1)
+    );
+    assert.equal(
+      Number(recvAsleep.recovery_attempts),
+      Math.max(0, Number(beforeRecv.recovery_attempts) - 1)
     );
 
     const storePath = path.join(
@@ -359,12 +420,13 @@ test(
           `
           const { Pool } = require('pg');
           const { LiteStore } = require(${JSON.stringify(storePath)});
-          const { sleep } = require(${JSON.stringify(runtimePath)});
+          const { sleep, condition } = require(${JSON.stringify(runtimePath)});
           (async () => {
             const pool = new Pool({ connectionString: process.env.DB_URL });
             const s = new LiteStore(pool, process.env.DB_URL, 'test-secret-0123456789abcdef');
             await s.launch(new Map(), {
               sleeper: async () => { await sleep('4 seconds'); },
+              recvWaiter: async () => { await condition(() => false, '2 hours'); },
               busyWork: async () => {},
               postWorkflowV112: async () => {},
             });

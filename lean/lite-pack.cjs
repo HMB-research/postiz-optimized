@@ -13,7 +13,34 @@ const packageName = (request) =>
     .slice(0, request.startsWith('@') ? 2 : 1)
     .join('/');
 
+const noAi = process.env.POSTIZ_LITE_NO_AI === '1';
+
+const isAiOrWeb3Package = (name) =>
+  name === 'ai' ||
+  name === 'openai' ||
+  name === 'js-tiktoken' ||
+  name === 'elkjs' ||
+  name === 'viem' ||
+  name === 'ox' ||
+  name === 'abitype' ||
+  name.startsWith('@copilotkit/') ||
+  name.startsWith('@mastra/') ||
+  name.startsWith('@ag-ui/') ||
+  name.startsWith('@ai-sdk/') ||
+  name.startsWith('@langchain/') ||
+  name.startsWith('@a2ui/') ||
+  name.startsWith('@neynar/');
+
 const skipPackage = (name) =>
+  name === 'prisma' ||
+  name === '@prisma/engines' ||
+  name === '@prisma/studio-core' ||
+  name === '@prisma/dev' ||
+  name === '@prisma/config' ||
+  name === '@prisma/fetch-engine' ||
+  name === '@prisma/get-platform' ||
+  name === '@prisma/streams-local' ||
+  name === '@prisma/query-plan-executor' ||
   name === 'typescript' ||
   name === 'webpack' ||
   name === 'playwright' ||
@@ -25,7 +52,8 @@ const skipPackage = (name) =>
   name === 'oxc-parser' ||
   name.startsWith('@oxc-parser/') ||
   name.startsWith('@next/swc-') ||
-  name.startsWith('@electric-sql/pglite');
+  name.startsWith('@electric-sql/pglite') ||
+  (noAi && isAiOrWeb3Package(name));
 
 function include(name, from = path.resolve('package.json'), optional = false) {
   if (skipPackage(name)) return;
@@ -57,7 +85,6 @@ function include(name, from = path.resolve('package.json'), optional = false) {
 }
 
 for (const name of [
-  'prisma',
   'next',
   '@nestjs/platform-express',
   'reflect-metadata',
@@ -67,6 +94,14 @@ for (const name of [
 const backend = 'apps/backend/dist';
 for (const file of fs.readdirSync(backend, { recursive: true })) {
   if (!file.endsWith('.js')) continue;
+  if (
+    noAi &&
+    /(?:^|\/)(?:chat|agent)\/|copilot\.controller\.js$|neynar\.client\.js$/.test(
+      file
+    )
+  ) {
+    continue;
+  }
   const code = fs.readFileSync(path.join(backend, file), 'utf8');
   for (const [, request] of code.matchAll(
     /\b(?:require|import)\(\s*['"]([^'"]+)['"]\s*\)/g
@@ -140,8 +175,3 @@ for (const directory of packages) {
     },
   });
 }
-fs.mkdirSync(path.join(output, '.bin'), { recursive: true });
-fs.symlinkSync(
-  fs.readlinkSync(path.join(modules, '.bin/prisma')),
-  path.join(output, '.bin/prisma')
-);

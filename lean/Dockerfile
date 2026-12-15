@@ -44,16 +44,19 @@ COPY libraries/ libraries/
 COPY apps/backend/ apps/backend/
 COPY apps/orchestrator/ apps/orchestrator/
 COPY tsconfig*.json prisma.config.ts ./
-COPY lean/bundle.cjs lean/
+COPY lean/bundle.cjs lean/lite-schema.cjs lean/
 RUN pnpm exec prisma generate --schema libraries/nestjs-libraries/src/database/prisma/schema.prisma && \
+    pnpm exec prisma migrate diff --from-empty --to-schema libraries/nestjs-libraries/src/database/prisma/schema.prisma --script --output /app/schema.sql && \
+    node lean/lite-schema.cjs /app/schema.sql /app/schema-manifest.json && \
     pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs && \
     rm -f node_modules/.prisma/client/*.d.ts
 
 FROM production AS lite-dependencies
+ARG POSTIZ_LITE_NO_AI=0
 COPY lean/lite-pack.cjs lean/
 RUN --mount=type=bind,from=servers,source=/app/apps/backend/dist,target=/app/apps/backend/dist \
     --mount=type=bind,from=frontend,source=/app/apps/frontend/.next,target=/app/apps/frontend/.next \
-    node lean/lite-pack.cjs
+    POSTIZ_LITE_NO_AI=$POSTIZ_LITE_NO_AI node lean/lite-pack.cjs
 
 FROM node:22.23.4-bookworm-slim AS common
 WORKDIR /app
@@ -68,13 +71,20 @@ COPY --from=servers /app/apps/backend/dist apps/backend/dist/
 COPY libraries/nestjs-libraries/src/database/prisma/schema.prisma libraries/nestjs-libraries/src/database/prisma/
 COPY prisma.config.ts ./
 
-FROM common AS lite
+FROM gcr.io/distroless/cc-debian12 AS lite
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PATH=/usr/local/bin:/usr/bin:/bin
+COPY --from=common /usr/local/bin/node /usr/local/bin/node
+COPY --from=frontend /app/apps/frontend/.next apps/frontend/.next/
+COPY --from=frontend /app/apps/frontend/public apps/frontend/public/
+COPY apps/frontend/package.json apps/frontend/next.config.js apps/frontend/
+COPY --from=servers /app/apps/backend/dist apps/backend/dist/
+COPY --from=servers /app/schema.sql /app/schema-manifest.json ./
 COPY --from=lite-dependencies /app/lite-runtime/node_modules node_modules/
 COPY --from=servers /app/node_modules/.prisma node_modules/.prisma/
-COPY --from=servers /app/node_modules/@prisma/engines node_modules/@prisma/engines/
-COPY --from=gateway /work/target/release/postiz-gateway /usr/local/bin/
-COPY lean/lite.sh lean/lite.cjs ./
-CMD ["bash", "/app/lite.sh"]
+COPY --from=gateway /work/target/release/postiz-gateway /usr/local/bin/postiz-gateway
+COPY lean/lite.cjs ./
+CMD ["/usr/local/bin/postiz-gateway"]
 
 FROM common AS runtime
 COPY --from=production /app/node_modules node_modules/
