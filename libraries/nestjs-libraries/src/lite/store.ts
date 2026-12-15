@@ -19,6 +19,8 @@ export class LiteStore {
   private dispatch: LiteDispatch;
   private cleanup?: NodeJS.Timeout;
   private producer?: DBOSClient;
+  private standbySleep = false;
+  private closed = false;
   constructor(
     readonly db: Pool,
     private url: string,
@@ -100,11 +102,40 @@ export class LiteStore {
     ).unref();
   }
 
+  markStandbySleep() {
+    this.standbySleep = true;
+  }
+
   async close() {
+    if (this.closed) return;
+    this.closed = true;
     if (this.producer) return this.producer.destroy();
     clearInterval(this.cleanup);
     await this.dispatch?.close();
     await DBOS.shutdown({ workflowCompletionTimeoutMS: 1000 });
+    if (this.standbySleep) {
+      // Planned standby sleep interrupts parked DBOS.sleep workflows; undo
+      // one recovery attempt so the next wake does not exhaust DBOS's
+      // 100-attempt crash dead-letter limit over days of sleep/wake cycles.
+      await this.owner.query(
+        `UPDATE dbos.workflow_status s
+         SET recovery_attempts = GREATEST(0, COALESCE(recovery_attempts, 1) - 1)
+         WHERE s.application_name = $1
+           AND s.status = 'PENDING'
+           AND EXISTS (
+             SELECT 1 FROM (
+               SELECT function_name, completed_at_epoch_ms
+               FROM dbos.operation_outputs o
+               WHERE o.workflow_uuid = s.workflow_uuid
+               ORDER BY o.function_id DESC
+               LIMIT 1
+             ) last_op
+             WHERE last_op.function_name = 'DBOS.sleep'
+               AND last_op.completed_at_epoch_ms > $2
+           )`,
+        [queue, Date.now()]
+      );
+    }
     await this.owner.end();
   }
 

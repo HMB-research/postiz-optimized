@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="470" viewBox="0 0 800 470" role="img" aria-labelledby="title description">
   <title id="title">Median resource savings across the whole Postiz stack</title>
-  <desc id="description">Compared with upstream, Lite saved 89.5% of idle memory and experimental PostgreSQL standby saved 97.2% while asleep. Compared with earlier Lite, queue notifications saved 64.2% of idle CPU and 57.2% under light traffic. The Lite image shrank by 58.9%. Bar length shows the fraction saved.</desc>
+  <desc id="description">Compared with upstream, always-on Lite saved 89.5% of idle memory and opt-in Lite standby saved 98.2% while asleep. Compared with earlier Lite, queue notifications saved 64.2% of idle CPU and 57.2% under light traffic. The Lite image shrank by 71.7% from 5.44 GB to 1.54 GB. Bar length shows the fraction saved.</desc>
   <rect width="800" height="470" rx="16" fill="#f5f8fc"/>
   <g font-family="Arial, Helvetica, sans-serif" fill="#15263e">
     <g font-size="19" font-weight="bold">
@@ -17,22 +17,22 @@
     </g>
     <path d="M26 176H774 M26 345H774" stroke="#cfdae9"/>
     <text x="26" y="377" font-size="19" font-weight="bold">Lite image</text>
-    <text x="135" y="377" font-size="16" fill="#465a74">vs. previous Lite · Docker image size in GB</text>
+    <text x="135" y="377" font-size="16" fill="#465a74">vs. initial Lite · Docker image size in GB</text>
     <text x="774" y="377" text-anchor="end" font-size="14" font-weight="bold" letter-spacing="1" fill="#465a74">SAVED</text>
     <text x="26" y="426" font-size="17">Docker image</text>
-    <text x="379" y="426" text-anchor="end" font-size="17" fill="#364b66">5.44 → 2.24</text>
+    <text x="379" y="426" text-anchor="end" font-size="17" fill="#364b66">5.44 → 1.54</text>
     <rect x="406" y="412" width="280" height="16" rx="5" fill="#dde5f0"/>
-    <rect x="406" y="412" width="164.8" height="16" rx="5" fill="#067564"/>
-    <text x="774" y="427" text-anchor="end" font-size="20" font-weight="bold" fill="#067564">58.9%</text>
+    <rect x="406" y="412" width="200.9" height="16" rx="5" fill="#067564"/>
+    <text x="774" y="427" text-anchor="end" font-size="20" font-weight="bold" fill="#067564">71.7%</text>
     <g font-size="17">
       <text x="26" y="80">Always-on Lite</text>
-      <text x="26" y="135">PostgreSQL standby</text>
+      <text x="26" y="135">Lite standby (asleep)</text>
       <text x="26" y="249">Idle</text>
       <text x="26" y="304">Light traffic</text>
     </g>
     <g text-anchor="end" font-size="17" fill="#364b66">
       <text x="379" y="80">2,440.3 → 257.2</text>
-      <text x="379" y="135">2,440.3 → 68.1</text>
+      <text x="379" y="135">2,440.3 → 43.7</text>
       <text x="379" y="249">2.10% → 0.75%</text>
       <text x="379" y="304">2.53% → 1.08%</text>
     </g>
@@ -46,9 +46,9 @@
     <g text-anchor="end" font-size="20" font-weight="bold">
       <g fill="#067564">
         <rect x="406" y="66" width="250.6" height="16" rx="5"/>
-        <rect x="406" y="121" width="272.16" height="16" rx="5"/>
+        <rect x="406" y="121" width="274.99" height="16" rx="5"/>
         <text x="774" y="81">89.5%</text>
-        <text x="774" y="136">97.2%</text>
+        <text x="774" y="136">98.2%</text>
       </g>
       <g fill="#4848bd">
         <rect x="406" y="235" width="179.76" height="16" rx="5"/>

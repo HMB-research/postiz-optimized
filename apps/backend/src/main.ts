@@ -186,7 +186,10 @@ async function start() {
               }
               return store.idleStatus(leadMs);
             },
-            shutdown
+            () => {
+              store.markStandbySleep?.();
+              shutdown();
+            }
           );
           process.once('SIGTERM', shutdown);
           process.once('SIGINT', shutdown);

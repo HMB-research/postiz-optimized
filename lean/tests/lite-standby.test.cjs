@@ -319,6 +319,80 @@ test(
         afterSleep.nextWakeEpochMs <= sleepStart + 6000,
       `expected sleep wake near ${sleepStart + 4000}, got ${afterSleep.nextWakeEpochMs}`
     );
-    await store.handle('sleep_1').result();
+
+    // Planned standby sleep must not increment recovery_attempts on parked sleepers
+    const {
+      rows: [beforeStandby],
+    } = await pool.query(
+      `SELECT recovery_attempts FROM dbos.workflow_status
+       WHERE workflow_uuid = (SELECT run FROM postiz_lite.runs WHERE id = 'sleep_1')`
+    );
+    store.markStandbySleep();
+    await store.close();
+
+    // Verify recovery_attempts was decremented for the parked sleeper, then
+    // launch a fresh child process (like real standby wake) to finish sleep_1.
+    const {
+      rows: [whileAsleep],
+    } = await pool.query(
+      `SELECT recovery_attempts FROM dbos.workflow_status
+       WHERE workflow_uuid = (SELECT run FROM postiz_lite.runs WHERE id = 'sleep_1')`
+    );
+    assert.equal(
+      Number(whileAsleep.recovery_attempts),
+      Math.max(0, Number(beforeStandby.recovery_attempts) - 1)
+    );
+
+    const storePath = path.join(
+      backendDist,
+      'libraries/nestjs-libraries/src/lite/store'
+    );
+    const runtimePath = path.join(
+      backendDist,
+      'libraries/nestjs-libraries/src/lite/runtime'
+    );
+    await new Promise((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [
+          '-e',
+          `
+          const { Pool } = require('pg');
+          const { LiteStore } = require(${JSON.stringify(storePath)});
+          const { sleep } = require(${JSON.stringify(runtimePath)});
+          (async () => {
+            const pool = new Pool({ connectionString: process.env.DB_URL });
+            const s = new LiteStore(pool, process.env.DB_URL, 'test-secret-0123456789abcdef');
+            await s.launch(new Map(), {
+              sleeper: async () => { await sleep('4 seconds'); },
+              busyWork: async () => {},
+              postWorkflowV112: async () => {},
+            });
+            await s.handle('sleep_1').result();
+            await s.close();
+            await pool.end();
+            process.exit(0);
+          })().catch((e) => { console.error(e); process.exit(1); });
+          `,
+        ],
+        { env: { ...process.env, DB_URL: dbUrl }, stdio: 'inherit' }
+      );
+      child.once('exit', (code) =>
+        code === 0 ? resolve() : reject(new Error(`child exited ${code}`))
+      );
+    });
+
+    const {
+      rows: [afterStandby],
+    } = await pool.query(
+      `SELECT recovery_attempts, status FROM dbos.workflow_status
+       WHERE workflow_uuid = (SELECT run FROM postiz_lite.runs WHERE id = 'sleep_1')`
+    );
+    assert.equal(afterStandby.status, 'SUCCESS');
+    assert.ok(
+      Number(afterStandby.recovery_attempts) <=
+        Number(beforeStandby.recovery_attempts),
+      `expected recovery_attempts not to grow across planned standby (${beforeStandby.recovery_attempts} -> ${afterStandby.recovery_attempts})`
+    );
   }
 );
