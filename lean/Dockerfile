@@ -9,12 +9,12 @@ WORKDIR /work
 COPY lean/gateway/ ./
 RUN cargo build --locked --release
 
-FROM node:22.23.4-bookworm-slim AS node-bin
+FROM node:22.24.0-bookworm-slim AS node-bin
 RUN apt-get update && apt-get install -y --no-install-recommends binutils \
     && strip --strip-unneeded /usr/local/bin/node \
     && rm -rf /var/lib/apt/lists/*
 
-FROM node:22.23.4-bookworm-slim AS tools
+FROM node:22.24.0-bookworm-slim AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/* && npm install -g pnpm@12.29.0
 WORKDIR /app
@@ -74,7 +74,7 @@ RUN --mount=type=bind,from=lite-bundle,source=/app/lite-backend,target=/app/lite
     --mount=type=bind,from=frontend,source=/app/next-standalone,target=/app/next-standalone \
     POSTIZ_LITE_BACKEND_DIR=/app/lite-backend POSTIZ_LITE_NEXT_STANDALONE=/app/next-standalone POSTIZ_LITE_NO_AI=$POSTIZ_LITE_NO_AI node lean/lite-pack.cjs
 
-FROM node:22.23.4-bookworm-slim AS common
+FROM node:22.24.0-bookworm-slim AS common
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
     && rm -rf /var/lib/apt/lists/* \

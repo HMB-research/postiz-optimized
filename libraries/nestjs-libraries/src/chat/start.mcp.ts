@@ -9,7 +9,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { runWithContext } from './async.storage';
 import { createOAuthMiddleware } from './oauth-middleware';
-import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
+import { IntegrationManager, type SocialPlatform } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 const fixAcceptHeader = (req: Request) => {
   const value = 'application/json, text/event-stream';
   req.headers.accept = value;
@@ -167,7 +167,7 @@ export function startMcp(
     {
       middleware: ReturnType<typeof createOAuthMiddleware>;
       claude?: boolean;
-      platform?: string;
+      platform?: SocialPlatform;
     }
   > = {
     // ChatGPT app submission (pre-defined client credentials, no DCR)
@@ -201,7 +201,7 @@ export function startMcp(
       const mcpPath = `${path}-${platform.identifier}`;
       oauthResources[mcpPath] = {
         middleware: createResourceMiddleware(mcpPath, issuerPath, platform.identifier),
-        platform: platform.identifier,
+        platform,
       };
     }
   }
@@ -307,7 +307,7 @@ export function startMcp(
     // a self-hosted connection has no organization here
     const selfHosted = token!.startsWith('psh_');
     const relay = selfHosted ? await resolveSelfHosted(token!) : undefined;
-    const auth = selfHosted ? undefined : await resolveAuth(token!, platform);
+    const auth = selfHosted ? undefined : await resolveAuth(token!, platform?.identifier);
     if (!auth && !(relay && !platform && selfHostedRelayEnabled())) {
       res.status(401).json({ error: 'invalid_token', error_description: 'Could not resolve organization' });
       return;
@@ -315,7 +315,9 @@ export function startMcp(
 
     if (forward) return forward(req, res);
     const pool = await servers();
-    const mcpServer = platform ? pool.platformServers.get(platform)! : claude ? pool.claudeOauthServer : pool.oauthServer;
+    const mcpServer = platform
+      ? await pool.platformServer(platform)
+      : claude ? pool.claudeOauthServer : pool.oauthServer;
     const selfHostedServer = claude ? pool.claudeSelfHostedServer : pool.selfHostedServer;
     endListenStream(req, res);
     fixAcceptHeader(req);

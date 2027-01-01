@@ -233,7 +233,7 @@ test(
       list.push(job.workflowId);
     assert.deepEqual(list, [options.workflowId]);
     await schedule(postId, due + 500);
-    const next = await store.start('postWorkflowV112', {
+    const next = await store.start('postWorkflowV113', {
       ...options,
       workflowIdConflictPolicy: 'TERMINATE_EXISTING',
     });

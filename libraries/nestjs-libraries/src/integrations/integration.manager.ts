@@ -580,7 +580,9 @@ export class IntegrationManager {
         {
           identifier,
           // some names carry the login type on a second line
-          name: current.name.split('\n')[0],
+          get name() {
+            return current.name.split('\n')[0];
+          },
           providers: [current.identifier],
         },
       ];

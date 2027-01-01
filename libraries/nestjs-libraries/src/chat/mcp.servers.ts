@@ -1,4 +1,4 @@
-import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
+import type { SocialPlatform } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import type { ModuleRef } from '@nestjs/core';
 import { selfHostedRelayEnabled } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
@@ -213,10 +213,10 @@ export async function buildMcpServers(app: ModuleRef) {
     });
   }
 
-  const platformServers = new Map<string, MCPServer>();
-  const integrationManager = app.get(IntegrationManager, { strict: false });
-  for (const platform of integrationManager.getPlatforms()) {
-    const platformServer = new MCPServer({
+  // The main endpoints never need the per-platform tool sets.
+  const platformServers = new Map<string, Promise<MCPServer>>();
+  const createPlatformServer = async (platform: SocialPlatform) => {
+    return new MCPServer({
       name: `Postiz MCP - ${platform.name}`,
       version: '1.0.0',
       legacy: 'stateless',
@@ -227,12 +227,19 @@ export async function buildMcpServers(app: ModuleRef) {
       appResources: claudeAppResources,
       resources: withOpenAiMeta(claudeAppResources),
     });
-
-    platformServers.set(platform.identifier, platformServer);
-  }
+  };
 
   return {
-    platformServers,
+    platformServer(platform: SocialPlatform) {
+      const key = platform.identifier;
+      if (!platformServers.has(key)) {
+        platformServers.set(key, createPlatformServer(platform).catch((error) => {
+          platformServers.delete(key);
+          throw error;
+        }));
+      }
+      return platformServers.get(key)!;
+    },
     server,
     oauthServer,
     claudeOauthServer,

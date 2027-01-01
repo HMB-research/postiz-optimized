@@ -40,7 +40,7 @@ test('discovery and rejected requests skip Mastra, valid requests share initiali
     await new Promise((resolve) => setTimeout(resolve, 50));
     return {
       server: endpoint('direct'),
-      platformServers: new Map([['linkedin', endpoint('linkedin')]]),
+      platformServer: async (platform) => endpoint(platform.identifier),
       oauthServer: endpoint('dynamic'),
       claudeOauthServer: endpoint('claude'),
       selfHostedServer: endpoint('relay'),
@@ -86,6 +86,7 @@ test('discovery and rejected requests skip Mastra, valid requests share initiali
     [
       ['/mcp', 'key', 'direct/local'],
       ['/mcp-oauth-dynamic-linkedin', 'pos_ok', 'linkedin/oauth'],
+      ['/mcp-oauth-claude-linkedin', 'pos_ok', 'linkedin/oauth'],
       ['/mcp/key', null, 'direct/local'],
       ['/mcp-oauth-chatgpt', 'pos_ok', 'dynamic/oauth'],
       ['/mcp-oauth-claude', 'pos_ok', 'claude/oauth'],
