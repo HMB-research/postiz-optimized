@@ -49,4 +49,4 @@ Keep the worker's state directory across restarts. Each result file is named aft
 
 ## Offline verification
 
-Run `node --test lean/facebook-events/*.test.mjs` from the repository root. After building the backend, run `node --test lean/tests/facebook-events.test.cjs`. These tests use a simulated Facebook form and a real local socket with a stand-in browser. They do not authenticate with Facebook.
+Run `node --test lean/facebook-events/*.test.mjs` from the repository root. After building the backend, run `node --test lean/tests/facebook-dto.test.cjs lean/tests/facebook-events.test.cjs`. These tests use a simulated Facebook form and a real local socket with a stand-in browser. They do not authenticate with Facebook.
