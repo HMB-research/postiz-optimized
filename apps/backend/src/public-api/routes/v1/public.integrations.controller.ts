@@ -29,6 +29,7 @@ import { GetPostsDto } from '@gitroom/nestjs-libraries/dtos/posts/get.posts.dto'
 import { ChangePostStatusDto } from '@gitroom/nestjs-libraries/dtos/posts/change.post.status.dto';
 import { UpdatePostSettingsDto } from '@gitroom/nestjs-libraries/dtos/posts/update.post.settings.dto';
 import { UpdatePostAttachmentsDto } from '@gitroom/nestjs-libraries/dtos/posts/update.post.attachments.dto';
+import { UpdatePostDateDto } from '@gitroom/nestjs-libraries/dtos/posts/update.post.date.dto';
 import {
   AuthorizationActions,
   Sections,
@@ -138,11 +139,7 @@ export class PublicIntegrationsController {
     @Query() query: GetPostsDto
   ) {
     Sentry?.metrics.count('public_api-request', 1);
-    const posts = await this._postsService.getPosts(org.id, query);
-    return {
-      posts,
-      // comments,
-    };
+    return this._postsService.getPostsPage(org.id, query, 100);
   }
 
   @Post('/posts')
@@ -334,6 +331,7 @@ export class PublicIntegrationsController {
         identifier: integration.providerIdentifier,
         picture: integration.picture,
         disabled: integration.disabled,
+        refreshNeeded: integration.refreshNeeded,
         profile: integration.profile,
         reconnectSuggested:
           this._integrationService.reconnectSuggested(integration),
@@ -696,6 +694,21 @@ export class PublicIntegrationsController {
     );
   }
 
+  @Put('/posts/:id/date')
+  async updatePostDate(
+    @GetOrgFromRequest() org: Organization,
+    @Param('id') id: string,
+    @Body() body: UpdatePostDateDto
+  ) {
+    Sentry.metrics.count('public_api-request', 1);
+    return this._postsService.updatePostDate(
+      org.id,
+      id,
+      body.date,
+      body.timezone
+    );
+  }
+
   @Put('/posts/:id/status')
   async changePostStatus(
     @GetOrgFromRequest() org: Organization,
@@ -778,6 +791,20 @@ export class PublicIntegrationsController {
       throw new HttpException({ msg: 'Tool not found' }, 404);
     }
 
+    if (
+      this._integrationService.pageNeverSelected(
+        getIntegration,
+        integrationProvider
+      )
+    ) {
+      throw new HttpException(
+        {
+          msg: 'The connection of this channel was not finished. Please finish connecting it and select the page or account to post to, then try again.',
+        },
+        400
+      );
+    }
+
     while (true) {
       try {
         // @ts-ignore
@@ -792,14 +819,11 @@ export class PublicIntegrationsController {
       } catch (err) {
         if (err instanceof RefreshToken) {
           const data = await this._refreshIntegrationService.refresh(
-            getIntegration
+            getIntegration,
+            err.message
           );
 
           if (!data) {
-            await this._integrationService.disconnectChannel(
-              org.id,
-              getIntegration
-            );
             throw new HttpException(
               { msg: 'Channel disconnected due to expired token' },
               401
@@ -818,6 +842,13 @@ export class PublicIntegrationsController {
             continue;
           }
         }
+        console.error('Public API integration-trigger failed:', {
+          integration: getIntegration.id,
+          provider: integrationProvider.identifier,
+          methodName: body.methodName,
+          error: (err as any)?.message,
+          response: (err as any)?.details?.[0]?.json,
+        });
         throw new HttpException({ msg: 'Unexpected error' }, 500);
       }
     }

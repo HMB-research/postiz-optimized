@@ -146,9 +146,12 @@ export class LocalStorage implements IUploadProvider {
   }
 
   isStoredUrl(url: string) {
+    const path = url.slice(process.env.FRONTEND_URL?.length);
     return (
       !!process.env.FRONTEND_URL &&
-      url.startsWith(process.env.FRONTEND_URL + '/uploads/')
+      url.startsWith(process.env.FRONTEND_URL + '/uploads/') &&
+      // only the exact link of a file
+      resolve(path) === path
     );
   }
 
@@ -169,7 +172,8 @@ export class LocalStorage implements IUploadProvider {
     // Logic to remove the file from the filesystem goes here
     return new Promise((resolve, reject) => {
       unlink(localPath, (err) => {
-        if (err) {
+        // already gone, the same as removing a missing key from cloud storage
+        if (err && err.code !== 'ENOENT') {
           reject(err);
         } else {
           resolve();

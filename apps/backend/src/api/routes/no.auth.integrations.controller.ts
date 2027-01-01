@@ -5,10 +5,14 @@ import {
   HttpException,
   Param,
   Post,
+  Req,
+  Res,
   UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { Request, Response } from 'express';
+import { connectBrowser } from '@gitroom/backend/services/auth/auth.middleware';
 import { ioRedis } from '@gitroom/nestjs-libraries/redis/redis.service';
 import { ConnectIntegrationDto } from '@gitroom/nestjs-libraries/dtos/integrations/connect.integration.dto';
 import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
@@ -50,7 +54,27 @@ export class NoAuthIntegrationsController {
   @UseFilters(new NotEnoughScopesFilter())
   async connectSocialMedia(
     @Param('integration') integration: string,
-    @Body() body: ConnectIntegrationDto
+    @Body() body: ConnectIntegrationDto,
+    @Req() req: Request
+  ) {
+    try {
+      return await this.connectSocialInternal(integration, body, req);
+    } catch (err) {
+      // A link with a redirect URL sends the person back with the reason
+      if (err instanceof NotEnoughScopes) {
+        throw new NotEnoughScopes(
+          err.message,
+          (await ioRedis.get(`redirect:${body.state}`)) || undefined
+        );
+      }
+      throw err;
+    }
+  }
+
+  private async connectSocialInternal(
+    integration: string,
+    body: ConnectIntegrationDto,
+    req: Request
   ) {
     if (
       !this._integrationManager
@@ -90,6 +114,23 @@ export class NoAuthIntegrationsController {
 
     const org = await this._organizationService.getOrgById(organization);
 
+    // The dashboard and the connect link page leave a cookie in the browser
+    // that asked for the connection. A browser without it was only sent the
+    // platform's link, so its owner is told where the channel goes and asked
+    // first. Nothing of the state is used up, the page sends it again.
+    // Without HTTPS the frontend and the backend share no cookies
+    const browser = await ioRedis.get(`browser:${body.state}`);
+    if (
+      !process.env.NOT_SECURED &&
+      !body.confirmed &&
+      (!browser || browser !== req.cookies?.connect)
+    ) {
+      throw new HttpException(
+        { confirm: { platform: integrationProvider.name, workspace: org?.name } },
+        428
+      );
+    }
+
     if (!integrationProvider.customFields) {
       await ioRedis.del(`login:${body.state}`);
     }
@@ -110,6 +151,14 @@ export class NoAuthIntegrationsController {
     const onboarding = await ioRedis.get(`onboarding:${body.state}`);
     if (onboarding) {
       await ioRedis.del(`onboarding:${body.state}`);
+    }
+
+    // a sign-in cancelled or denied on the platform comes back without a code
+    if (!body.code) {
+      console.log(
+        `Connect rejected for ${integration} in organization ${org.id}: no code in the callback`
+      );
+      throw new NotEnoughScopes('Authentication failed');
     }
 
     // the login that did a reconnect, the channel's root moves to it
@@ -257,6 +306,13 @@ export class NoAuthIntegrationsController {
         if (fetchMethod) {
           // @ts-ignore - dynamic method call
           pages = await integrationProvider[fetchMethod](accessToken);
+          if (!pages?.some((page) => !page.disabledReason)) {
+            console.log(
+              `No selectable pages for ${integration} in organization ${
+                org.id
+              }: ${pages?.length || 0} listed`
+            );
+          }
         }
       } catch (err) {
         console.log('Failed to fetch pages:', err);
@@ -389,6 +445,14 @@ export class NoAuthIntegrationsController {
         .catch(() => {});
     }
 
+    await this._integrationService
+      .clearAnalyticsCache(
+        org.id,
+        createUpdate.id,
+        integrationProvider.analyticsDays?.() || []
+      )
+      .catch(() => {});
+
     this._refreshIntegrationService
       .startRefreshWorkflow(org.id, createUpdate.id, integrationProvider)
       .catch((err) => {
@@ -519,7 +583,11 @@ export class NoAuthIntegrationsController {
   @UseGuards(ThrottlerRealIpGuard)
   @Throttle({ default: { limit: 30, ttl: 3600000 } })
   @Post('/public/connect/:token')
-  async startConnectLink(@Param('token') token: string) {
+  async startConnectLink(
+    @Param('token') token: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) response: Response
+  ) {
     // There is no org on the request for @CheckPolicies, and the link can be
     // older than the last channel the plan allows (or come from the MCP)
     const org = await this._organizationService.getOrgById(
@@ -545,7 +613,10 @@ export class NoAuthIntegrationsController {
       );
     }
 
-    return this._integrationService.startConnectLink(token);
+    return this._integrationService.startConnectLink(
+      token,
+      connectBrowser(req, response)
+    );
   }
 
   @Post('/extension-refresh')

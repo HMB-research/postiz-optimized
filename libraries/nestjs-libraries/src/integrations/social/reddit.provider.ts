@@ -4,6 +4,7 @@ import {
   PendingCheckResponse,
   PostDetails,
   PostResponse,
+  ProviderFeature,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
@@ -34,7 +35,7 @@ type RedditPendingData = {
   mediaPath?: string;
   mediaThumbnail?: string;
   cursor: number;
-  results: { postId: string; releaseURL: string }[];
+  results: { postId: string; releaseURL: string; note?: string }[];
   armed?: {
     sr: string;
     title: string;
@@ -60,7 +61,19 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
   identifier = 'reddit';
   name = 'Reddit';
   isBetweenSteps = false;
-  scopes = ['read', 'identity', 'submit', 'flair'];
+  scopes = ['read', 'identity', 'submit', 'flair', 'history'];
+  linkPreviewUrl = (settings?: any) =>
+    settings?.subreddit?.find((p: any) => p?.value?.type === 'link')?.value?.url;
+  features: ProviderFeature[] = [
+    {
+      key: 'media_post_links',
+      title: 'Links and comments for image and video posts',
+      description:
+        'Postiz now needs one more Reddit permission to find the link of image and video posts. Without it they link to the subreddit and their comments are not posted.',
+      scopes: ['history'],
+      pages: ['calendar'],
+    },
+  ];
   editor = 'normal' as const;
   dto = RedditSettingsDto;
 
@@ -70,7 +83,8 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
 
   override handleErrors(
     body: string,
-    status: number
+    status: number,
+    url?: string
   ): { type: 'retry'; value: string } | undefined {
     // Reddit can answer with a large HTML page: keep only its visible text.
     console.error(
@@ -80,7 +94,8 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 2000)
+        .slice(0, 2000),
+      url ? `(${url})` : ''
     );
 
     if (body.indexOf('blocked by network security') > -1) {
@@ -103,6 +118,15 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
       )
     ) {
       return 'When posting a media post, you must attached exactly one media file.';
+    }
+
+    if (
+      posts?.[0]?.length &&
+      settings?.subreddit?.some(
+        (p: any) => p?.value?.type === 'self' || p?.value?.type === 'link'
+      )
+    ) {
+      return 'To attach media, set the post type of every subreddit to Media.';
     }
 
     if (
@@ -208,6 +232,7 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
       expiresIn,
       picture: icon_img?.split?.('?')?.[0] || '',
       username: name,
+      scopes: String(scope || '').split(' ').filter(Boolean),
     };
   }
 
@@ -341,6 +366,7 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
         .map((p) => p.releaseURL)
         .filter(Boolean)
         .join(','),
+      note: results.find((p) => p.note)?.note,
     };
   }
 
@@ -430,6 +456,7 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
           {
             postId: '',
             releaseURL: `https://www.reddit.com/r/${data.armed.sr}`,
+            note: 'Reddit published this post but did not tell us its link, so it links to the subreddit and any comments were not posted.',
           },
         ];
         data.cursor += 1;
@@ -814,6 +841,12 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
         description: 'Search subreddit by string',
       },
     ],
+    mcp: {
+      title: 'Search Subreddits',
+      name: 'subredditsSearch',
+      description:
+        'Search by name the public subreddits a post can be published to',
+    },
   })
   async subreddits(accessToken: string, data: any) {
     // A pasted "r/name" or reddit.com/r/name URL: search by the name alone (the
@@ -924,6 +957,12 @@ export class RedditProvider extends SocialAbstract implements SocialProvider {
           'Search flairs and restrictions by subreddit key should be "/r/[name]"',
       },
     ],
+    mcp: {
+      title: 'Get Subreddit Rules',
+      name: 'subredditRestrictions',
+      description:
+        'Get the flairs of a subreddit, whether one is required, and the kinds of posts it allows',
+    },
   })
   async restrictions(accessToken: string, data: { subreddit: string }) {
     const {

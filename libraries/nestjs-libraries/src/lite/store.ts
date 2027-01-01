@@ -310,7 +310,7 @@ export class LiteStore {
         // the post at dispatch and still handles any remaining wait on replay.
         let delayUntil: string | null = null;
         const post = args[0];
-        if (kind === 'postWorkflowV112' && !post?.postNow) {
+        if (['postWorkflowV112', 'postWorkflowV113'].includes(kind) && !post?.postNow) {
           const { rows } = await client.query(
             `SELECT (extract(epoch FROM "publishDate") * 1000)::bigint AS due
              FROM "Post" WHERE id=$1 AND "organizationId"=$2

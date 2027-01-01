@@ -28,7 +28,6 @@ const copilotCors = () => ({
   origin: [
     process.env.FRONTEND_URL,
     'http://localhost:6274',
-    ...(process.env.MAIN_URL ? [process.env.MAIN_URL] : []),
   ],
   credentials: !process.env.NOT_SECURED,
 });
@@ -40,6 +39,7 @@ export class CopilotController {
     private optional: OptionalServices
   ) {}
   @Post('/chat')
+  @CheckPolicies([AuthorizationActions.Create, Sections.AI])
   async chatAgent(@Req() req: Request, @Res() res: Response) {
     if (
       process.env.OPENAI_API_KEY === undefined ||

@@ -30,7 +30,9 @@ import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf
 import { CreatePublicCommentDto } from '@gitroom/nestjs-libraries/dtos/comments/add.comment.dto';
 import { AutomationService } from '@gitroom/nestjs-libraries/database/prisma/automations/automation.service';
 import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/users.service';
+import { AuthService as AccountAuthService } from '@gitroom/backend/services/auth/auth.service';
 import { ReviewAskLinkDto } from '@gitroom/nestjs-libraries/dtos/users/review-ask.dto';
+import { DeletionLinkDto } from '@gitroom/nestjs-libraries/dtos/users/deletion-link.dto';
 import { UploadFactory } from '@gitroom/nestjs-libraries/upload/upload.factory';
 
 const pump = promisify(pipeline);
@@ -45,7 +47,8 @@ export class PublicController {
     private _postsService: PostsService,
     private _subscriptionService: SubscriptionService,
     private _automationService: AutomationService,
-    private _usersService: UsersService
+    private _usersService: UsersService,
+    private _accountAuthService: AccountAuthService
   ) {}
   @Post('/agent')
   async createAgent(@Body() body: { text: string; apiKey: string }) {
@@ -130,13 +133,31 @@ export class PublicController {
     return opened;
   }
 
+  // Sent by the page of a deletion link, also once the account is gone
+  @Post('/delete-account-link')
+  deletionLinkStatus(@Body() body: DeletionLinkDto) {
+    return this._accountAuthService.getDeletionLink(body.token);
+  }
+
+  // The link is the proof, so the page works without signing in
+  @Post('/delete-account-link/delete')
+  async deleteAccountFromLink(@Body() body: DeletionLinkDto) {
+    await this._accountAuthService.deleteAccountFromLink(body.token);
+  }
+
   @Get(`/posts/:id`)
   async getPreview(@Param('id') id: string) {
+    const posts = await this._postsService.getPostsRecursively(id, true);
+    // comments carry the same settings, the card belongs to the post
+    const linkPreview = posts.length
+      ? await this._postsService.getPreviewLinkCard(posts[0])
+      : null;
     // the batch only links the posts in the dashboard, it stays out of the
     // public preview
-    return (await this._postsService.getPostsRecursively(id, true)).map(
-      ({ childrenPost, batchId, automationId, ...p }) => ({
+    return posts.map(
+      ({ childrenPost, batchId, automationId, ...p }, index) => ({
         ...p,
+        ...(index === 0 && linkPreview?.title ? { linkPreview } : {}),
         ...(p.integration
           ? {
               integration: {

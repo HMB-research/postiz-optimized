@@ -1,3 +1,4 @@
+import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 import type { ModuleRef } from '@nestjs/core';
 import { selfHostedRelayEnabled } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { MastraService } from '@gitroom/nestjs-libraries/chat/mastra.service';
@@ -212,7 +213,26 @@ export async function buildMcpServers(app: ModuleRef) {
     });
   }
 
+  const platformServers = new Map<string, MCPServer>();
+  const integrationManager = app.get(IntegrationManager, { strict: false });
+  for (const platform of integrationManager.getPlatforms()) {
+    const platformServer = new MCPServer({
+      name: `Postiz MCP - ${platform.name}`,
+      version: '1.0.0',
+      legacy: 'stateless',
+      tools: {
+        ...(await loadToolsService.loadTools(false, platform)),
+        ...(await loadToolsService.loadTools(true, platform)),
+      },
+      appResources: claudeAppResources,
+      resources: withOpenAiMeta(claudeAppResources),
+    });
+
+    platformServers.set(platform.identifier, platformServer);
+  }
+
   return {
+    platformServers,
     server,
     oauthServer,
     claudeOauthServer,

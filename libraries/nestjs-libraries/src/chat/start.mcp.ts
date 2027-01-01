@@ -9,6 +9,7 @@ import {
 } from '@gitroom/nestjs-libraries/database/prisma/oauth/oauth.service';
 import { runWithContext } from './async.storage';
 import { createOAuthMiddleware } from './oauth-middleware';
+import { IntegrationManager } from '@gitroom/nestjs-libraries/integrations/integration.manager';
 const fixAcceptHeader = (req: Request) => {
   const value = 'application/json, text/event-stream';
   req.headers.accept = value;
@@ -58,14 +59,26 @@ export function startMcp(
 
   const organizationService = app.get(OrganizationService, { strict: false });
   const oauthService = app.get(OAuthService, { strict: false });
-  const resolveAuth = async (token: string) => {
+  const integrationManager = app.get(IntegrationManager, { strict: false });
+
+  // platform: the one of a single-platform endpoint, see oauthResources
+  const resolveAuth = async (token: string, platform?: string) => {
     if (token.startsWith('pos_')) {
-      const authorization = await oauthService.getOrgByOAuthToken(token);
+      const authorization = await oauthService.getOrgByOAuthToken(
+        token,
+        platform
+      );
       if (!authorization) return null;
       return authorization.organization;
     }
     return organizationService.getOrgByApiKey(token);
   };
+
+  // PublicAuthMiddleware refuses an organization without a subscription. The
+  // keyed endpoints below take the same API key and also serve the agent
+  // (ask_postiz), so they refuse it too
+  const noSubscription = (org: { subscription?: unknown }) =>
+    !!process.env.STRIPE_SECRET_KEY && !org.subscription;
 
   // psh_ tokens: a self-hosted Postiz this server relays to (McpRelayService)
   const resolveSelfHosted = (token: string) =>
@@ -130,7 +143,7 @@ export function startMcp(
   // Every OAuth-protected MCP path is its own RFC 9728 protected resource
   // (the token endpoint ignores the RFC 8707 resource param, so the issuers
   // above cover all of them)
-  const createResourceMiddleware = (mcpPath: string, authorizationServer: string) =>
+  const createResourceMiddleware = (mcpPath: string, authorizationServer: string, platform?: string) =>
     createOAuthMiddleware({
       oauth: {
         resource: new URL(mcpPath, process.env.NEXT_PUBLIC_BACKEND_URL!).toString(),
@@ -139,7 +152,7 @@ export function startMcp(
         validateToken: async (token: string) => {
           const org = token.startsWith('psh_')
             ? await resolveSelfHosted(token)
-            : await resolveAuth(token);
+            : await resolveAuth(token, platform);
           if (!org) {
             return { valid: false, error: 'invalid_token', errorDescription: 'Invalid API Key or OAuth token' };
           }
@@ -154,6 +167,7 @@ export function startMcp(
     {
       middleware: ReturnType<typeof createOAuthMiddleware>;
       claude?: boolean;
+      platform?: string;
     }
   > = {
     // ChatGPT app submission (pre-defined client credentials, no DCR)
@@ -166,6 +180,31 @@ export function startMcp(
     // directory-reviewed, so they get the full toolset (media generation included)
     '/mcp-oauth-dynamic': { middleware: createResourceMiddleware('/mcp-oauth-dynamic', '/mcp-oauth-dynamic') },
   };
+
+  // The same two endpoints for every platform (/mcp-oauth-dynamic-linkedin,
+  // /mcp-oauth-claude-linkedin): scheduling and analytics of its channels only.
+  // The tools are built for the platform, and one that can't be limited to it
+  // (media generation, clipping) is left out, so both serve the same tools.
+  // No self-hosted server: an instance can't limit a connection to a platform
+  for (const platform of integrationManager.getPlatforms()) {
+    // Its own issuer: clients register once per issuer, and a client holds one
+    // token per organization, so connecting a second platform with the same
+    // registration would disconnect the first one
+    const issuerPath = `/mcp-oauth-dynamic-${platform.identifier}`;
+    authorizationServers[issuerPath] = {
+      issuer: new URL(issuerPath, process.env.NEXT_PUBLIC_BACKEND_URL!).toString(),
+      registration: true,
+      refresh: false,
+    };
+
+    for (const path of ['/mcp-oauth-dynamic', '/mcp-oauth-claude']) {
+      const mcpPath = `${path}-${platform.identifier}`;
+      oauthResources[mcpPath] = {
+        middleware: createResourceMiddleware(mcpPath, issuerPath, platform.identifier),
+        platform: platform.identifier,
+      };
+    }
+  }
 
   if (process.env.OPENAI_APP_CHALLANGE) {
     router.use('/.well-known/openai-apps-challenge', (req: Request, res: Response) => {
@@ -255,9 +294,11 @@ export function startMcp(
       return;
     }
 
-    // baseUrl is the mount path that matched, e.g. /mcp-oauth-claude
-    const { middleware, claude } = oauthResources[req.baseUrl];
-    const url = new URL(req.baseUrl, process.env.NEXT_PUBLIC_BACKEND_URL);
+    // baseUrl is the mount path that matched, e.g. /mcp-oauth-claude (Express
+    // matches any letter case)
+    const mcpPath = req.baseUrl.toLowerCase();
+    const { middleware, claude, platform } = oauthResources[mcpPath];
+    const url = new URL(mcpPath, process.env.NEXT_PUBLIC_BACKEND_URL);
 
     const result = await middleware(req, res, url);
     if (!result.proceed) return;
@@ -266,15 +307,15 @@ export function startMcp(
     // a self-hosted connection has no organization here
     const selfHosted = token!.startsWith('psh_');
     const relay = selfHosted ? await resolveSelfHosted(token!) : undefined;
-    const auth = selfHosted ? undefined : await resolveAuth(token!);
-    if (!auth && !(relay && selfHostedRelayEnabled())) {
+    const auth = selfHosted ? undefined : await resolveAuth(token!, platform);
+    if (!auth && !(relay && !platform && selfHostedRelayEnabled())) {
       res.status(401).json({ error: 'invalid_token', error_description: 'Could not resolve organization' });
       return;
     }
 
     if (forward) return forward(req, res);
     const pool = await servers();
-    const mcpServer = claude ? pool.claudeOauthServer : pool.oauthServer;
+    const mcpServer = platform ? pool.platformServers.get(platform)! : claude ? pool.claudeOauthServer : pool.oauthServer;
     const selfHostedServer = claude ? pool.claudeSelfHostedServer : pool.selfHostedServer;
     endListenStream(req, res);
     fixAcceptHeader(req);
@@ -320,6 +361,12 @@ export function startMcp(
       return;
     }
 
+    // @ts-ignore
+    if (noSubscription(req.auth)) {
+      res.status(402).send('No subscription found');
+      return;
+    }
+
     if (forward) return forward(req, res);
     const { server } = await servers();
     const url = new URL('/mcp', process.env.NEXT_PUBLIC_BACKEND_URL);
@@ -354,6 +401,12 @@ export function startMcp(
     // @ts-ignore
     if (!req.auth) {
       res.status(400).send('Invalid API Key');
+      return;
+    }
+
+    // @ts-ignore
+    if (noSubscription(req.auth)) {
+      res.status(402).send('No subscription found');
       return;
     }
 
@@ -397,6 +450,12 @@ export function startMcp(
     // @ts-ignore
     if (!req.auth) {
       res.status(400).send('Invalid API Key');
+      return;
+    }
+
+    // @ts-ignore
+    if (noSubscription(req.auth)) {
+      res.status(402).send('No subscription found');
       return;
     }
 

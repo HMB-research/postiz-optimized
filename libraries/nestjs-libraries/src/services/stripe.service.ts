@@ -426,7 +426,8 @@ export class StripeService extends PaymentProviderAbstract {
   }
 
   async createOrGetCustomer(organization: Organization) {
-    if (organization.paymentId) {
+    // a plan granted by an admin stores a user id here, not a customer
+    if (organization.paymentId?.startsWith('cus_')) {
       return organization.paymentId;
     }
 
@@ -471,8 +472,17 @@ export class StripeService extends PaymentProviderAbstract {
 
   async prorate(organizationId: string, body: BillingSubscribeDto) {
     const org = await this._organizationService.getOrgById(organizationId);
-    const customer = await this.createOrGetCustomer(org!);
     const priceData = pricing[body.billing];
+    // a granted plan has nothing to prorate, the new plan is paid in full
+    if (org?.paymentId && !org.paymentId.startsWith('cus_')) {
+      return {
+        price:
+          body.period === 'MONTHLY'
+            ? priceData.month_price
+            : priceData.year_price,
+      };
+    }
+    const customer = await this.createOrGetCustomer(org!);
     const allProducts = await getStripe().products.list({
       active: true,
       expand: ['data.prices'],
@@ -582,8 +592,7 @@ export class StripeService extends PaymentProviderAbstract {
 
   async setToCancel(organizationId: string, cancel?: boolean) {
     const id = makeId(10);
-    const org = await this._organizationService.getOrgById(organizationId);
-    const customer = await this.createOrGetCustomer(org!);
+    const customer = await this.getCustomerByOrganizationId(organizationId);
     const subscriptions = await this.getLiveSubscriptions(customer);
 
     const sub = subscriptions[0];
@@ -675,16 +684,18 @@ export class StripeService extends PaymentProviderAbstract {
       return;
     }
 
-    const subscriptions = await getStripe().subscriptions.list({
-      customer: org.paymentId,
-      status: 'all',
-      limit: 100,
-    });
+    if (org.paymentId.startsWith('cus_')) {
+      const subscriptions = await getStripe().subscriptions.list({
+        customer: org.paymentId,
+        status: 'all',
+        limit: 100,
+      });
 
-    for (const subscription of subscriptions.data.filter(
-      (f) => f.status !== 'canceled'
-    )) {
-      await getStripe().subscriptions.cancel(subscription.id);
+      for (const subscription of subscriptions.data.filter(
+        (f) => f.status !== 'canceled'
+      )) {
+        await getStripe().subscriptions.cancel(subscription.id);
+      }
     }
     await this.voidUnpaidInvoices(org.paymentId);
 
@@ -692,6 +703,33 @@ export class StripeService extends PaymentProviderAbstract {
       org.paymentId,
       STRIPE_PROVIDER
     );
+  }
+
+  // The customer and its charges stay, for refunds and disputes
+  async removePaymentMethods(organizationId: string) {
+    if (!process.env.STRIPE_PUBLISHABLE_KEY) {
+      return;
+    }
+    const org = await this._organizationService.getOrgById(organizationId);
+    if (!org?.paymentId?.startsWith('cus_')) {
+      return;
+    }
+
+    const paymentMethods = await getStripe().paymentMethods
+      .list({
+        customer: org.paymentId,
+        limit: 100,
+      })
+      .catch((err) => {
+        // the customer was deleted in Stripe, and its payment methods with it
+        if (err?.code === 'resource_missing') {
+          return { data: [] as Stripe.PaymentMethod[] };
+        }
+        throw err;
+      });
+    for (const paymentMethod of paymentMethods.data) {
+      await getStripe().paymentMethods.detach(paymentMethod.id);
+    }
   }
 
   async getCustomerByOrganizationId(organizationId: string) {
@@ -775,14 +813,6 @@ export class StripeService extends PaymentProviderAbstract {
           user.email.indexOf('@') > -1
             ? user.email
             : `${user.email}@postiz.com`,
-        ...(body.dub
-          ? {
-              metadata: {
-                dubCustomerExternalId: userId,
-                dubClickId: body.dub,
-              },
-            }
-          : {}),
       });
     } catch (err) {}
 
@@ -796,6 +826,9 @@ export class StripeService extends PaymentProviderAbstract {
     const { client_secret } = await getStripe().checkout.sessions.create({
       ui_mode: 'custom',
       customer,
+      // Dub records the lead when the checkout completes (the trial starts),
+      // not when the checkout opens
+      ...(body.dub ? { client_reference_id: `dub_id_${body.dub}` } : {}),
       return_url:
         process.env['FRONTEND_URL'] +
         `/launches?onboarding=true&trialStart=true&check=${uniqueId}${isUtm}`,
@@ -845,17 +878,11 @@ export class StripeService extends PaymentProviderAbstract {
   ) {
     const isUtm = body.utm ? `&utm_source=${body.utm}` : '';
 
-    if (body.dub) {
-      await getStripe().customers.update(customer, {
-        metadata: {
-          dubCustomerExternalId: userId,
-          dubClickId: body.dub,
-        },
-      });
-    }
-
     const { url } = await getStripe().checkout.sessions.create({
       customer,
+      // Dub records the lead when the checkout completes (the trial starts),
+      // not when the checkout opens
+      ...(body.dub ? { client_reference_id: `dub_id_${body.dub}` } : {}),
       cancel_url: process.env['FRONTEND_URL'] + `/billing?cancel=true${isUtm}`,
       success_url:
         process.env['FRONTEND_URL'] +
@@ -943,6 +970,11 @@ export class StripeService extends PaymentProviderAbstract {
               : invoice.status === 'uncollectible' || invoice.attempted
               ? 'failed'
               : 'pending',
+          paidWithCredit:
+            invoice.status === 'paid' &&
+            invoice.total > 0 &&
+            invoice.amount_due === 0 &&
+            invoice.starting_balance < 0,
           downloadUrl: invoice.invoice_pdf || null,
           viewUrl: invoice.hosted_invoice_url || null,
         };
@@ -1018,7 +1050,7 @@ export class StripeService extends PaymentProviderAbstract {
 
   async checkDiscount(organization: Organization) {
     const customer = organization.paymentId;
-    if (!process.env.STRIPE_DISCOUNT_ID || !customer) {
+    if (!process.env.STRIPE_DISCOUNT_ID || !customer?.startsWith('cus_')) {
       return false;
     }
 
@@ -1239,7 +1271,11 @@ export class StripeService extends PaymentProviderAbstract {
     const getCurrentSubscriptions =
       await this._subscriptionService.getSubscription(organizationId);
 
-    if (!getCurrentSubscriptions) {
+    // a granted plan has no Stripe subscription to update
+    if (
+      !getCurrentSubscriptions ||
+      !(await this.getLiveSubscriptions(customer)).length
+    ) {
       return this.createCheckoutSession(
         uniqueId,
         id,
@@ -1711,10 +1747,13 @@ export class StripeService extends PaymentProviderAbstract {
 
   async getCharges(organizationId: string) {
     const org = await this._organizationService.getOrgById(organizationId);
-    if (!org?.paymentId) {
-      return [];
+    if (!org?.paymentId?.startsWith('cus_')) {
+      return { charges: [], credit: 0 };
     }
 
+    const customer = (await getStripe().customers.retrieve(
+      org.paymentId
+    )) as Stripe.Customer;
     const charges = await getStripe().charges.list({
       customer: org.paymentId,
       limit: 100,
@@ -1761,14 +1800,18 @@ export class StripeService extends PaymentProviderAbstract {
       }
     }
 
-    return chargeList.map((charge) => ({
-      ...charge,
-      disputed: !!disputedMap[charge.id],
-      invoice_pdf:
-        charge.invoice && invoicePdfMap[charge.invoice as string]
-          ? invoicePdfMap[charge.invoice as string]
-          : null,
-    }));
+    return {
+      charges: chargeList.map((charge) => ({
+        ...charge,
+        disputed: !!disputedMap[charge.id],
+        invoice_pdf:
+          charge.invoice && invoicePdfMap[charge.invoice as string]
+            ? invoicePdfMap[charge.invoice as string]
+            : null,
+      })),
+      // Stripe keeps the credit as a negative balance, a refund doesn't change it
+      credit: Math.max(-(customer.balance || 0), 0),
+    };
   }
 
   private async hasUnresolvedDispute(chargeId: string) {

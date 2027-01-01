@@ -20,6 +20,8 @@ export interface PaymentInvoice {
   created: number;
   periodEnd: number;
   status: 'paid' | 'pending' | 'failed' | 'void';
+  // covered by the account credit, nothing was charged
+  paidWithCredit: boolean;
   downloadUrl: string | null;
   viewUrl: string | null;
 }
@@ -97,6 +99,9 @@ export abstract class PaymentProviderAbstract {
   async cancelAllSubscriptions(organizationId: string): Promise<any> {
     return this.notSupported();
   }
+
+  // Account deletion: forget the saved payment methods (no-op by default)
+  async removePaymentMethods(organizationId: string): Promise<void> {}
 
   // Self-service portal (payment method / invoices)
   async portalLink(organizationId: string): Promise<{ url: string }> {
@@ -182,9 +187,12 @@ export abstract class PaymentProviderAbstract {
     return this.notSupported();
   }
 
-  async chatbaseRefund(
-    organizationId: string
-  ): Promise<{ refunded: boolean; amount?: number; currency?: string }> {
+  async chatbaseRefund(organizationId: string): Promise<{
+    refunded: boolean;
+    reason?: string;
+    amount?: number;
+    currency?: string;
+  }> {
     return this.notSupported();
   }
 

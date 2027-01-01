@@ -29,6 +29,7 @@ import { TimezoneDto } from '@gitroom/nestjs-libraries/dtos/users/timezone.dto';
 import { ReviewAskDto } from '@gitroom/nestjs-libraries/dtos/users/review-ask.dto';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { RealIP } from 'nestjs-real-ip';
+import { isEmail } from 'class-validator';
 import { UserAgent } from '@gitroom/nestjs-libraries/user/user.agent';
 import { TrackEnum } from '@gitroom/nestjs-libraries/user/track.enum';
 import { TrackService } from '@gitroom/nestjs-libraries/track/track.service';
@@ -187,14 +188,17 @@ export class UsersController {
 
     // `user` is the impersonated account, so the admin id comes from the token.
     // Require an active impersonation session and never allow the admin's own
-    // account in the swap — either would trade away the admin's login.
+    // account in the swap — either would trade away the admin's login. A
+    // deleted account never gets a login back.
     const adminId = this.getRequestUserId(req);
     if (
       !id ||
       !adminId ||
       id === user.id ||
       adminId === user.id ||
-      adminId === id
+      adminId === id ||
+      user.deletedAt ||
+      (await this._userService.isAccountDeleted(id))
     ) {
       throw new HttpException('Invalid user to switch to', 400);
     }
@@ -206,6 +210,38 @@ export class UsersController {
     );
 
     await this._paymentService.syncCustomerEmailsAfterSwitch([kept, switched]);
+
+    return { success: true };
+  }
+
+  @Post('/purge')
+  async purgeDeletedAccount(
+    @GetUserFromRequest() user: User,
+    @Body('id') id: string,
+    @Req() req: Request
+  ) {
+    if (!user.isSuperAdmin) {
+      throw new HttpException('Unauthorized', 400);
+    }
+
+    // `user` is the impersonated account, another tab can have changed it
+    if (id !== user.id) {
+      throw new HttpException(
+        'You are impersonating another account now, reload the page',
+        400
+      );
+    }
+
+    if (!user.deletedAt) {
+      throw new HttpException('This account is not deleted', 400);
+    }
+
+    console.log(
+      `Purge of account ${user.id} requested by admin ${this.getRequestUserId(
+        req
+      )}`
+    );
+    await this._authService.purgeDeletedAccount(user.id);
 
     return { success: true };
   }
@@ -364,27 +400,34 @@ export class UsersController {
       );
     }
 
-    // Cancel billing before scrubbing the account — once the account is
-    // deleted there is no way to retry a failed cancellation
-    const ownedOrgs = await this._userService.getOrgsToDeleteForAccount(
-      user.id
-    );
-
-    for (const org of ownedOrgs) {
-      try {
-        await this._paymentService.cancelAllSubscriptions(org.id);
-      } catch (err) {
-        console.log(err);
-        throw new HttpException(
-          'Could not cancel your subscription, please try again or contact support',
-          400
-        );
-      }
-    }
-
-    await this._userService.deleteAccount(user.id);
+    await this._authService.cancelBillingAndDeleteAccount(user.id);
 
     return this.logout(response);
+  }
+
+  @Post('/impersonate/send-deletion-link')
+  async sendDeletionLink(
+    @GetUserFromRequest() user: User,
+    @Body('id') id: string,
+    @Req() req: Request
+  ) {
+    const impersonate = req.cookies.impersonate || req.headers.impersonate;
+    const adminId = this.getRequestUserId(req);
+    if (
+      !user.isSuperAdmin ||
+      !impersonate ||
+      !adminId ||
+      adminId === user.id ||
+      id !== user.id
+    ) {
+      throw new HttpException('Unauthorized', 400);
+    }
+
+    if (!isEmail(user.email)) {
+      throw new HttpException('This user has no email address', 400);
+    }
+
+    await this._authService.sendDeletionLink(user);
   }
 
   @Post('/logout')

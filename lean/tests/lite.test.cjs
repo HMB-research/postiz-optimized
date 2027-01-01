@@ -224,7 +224,7 @@ test(
     tasks.set('getPost', async () => {
       reads++;
     });
-    const handle = await store.start('postWorkflowV112', options);
+    const handle = await store.start('postWorkflowV113', options);
     await checkWaiting(options.workflowId, due);
     const list = [];
     for await (const job of store.list({

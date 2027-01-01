@@ -13,11 +13,13 @@ async function bundle() {
   await writeFile(root + '/workflows.bundle.js', code);
   const names = [
     'post-workflows/post.workflow.v1.1.2',
+    'post-workflows/post.workflow.v1.1.3',
     'missing.post.workflow',
     'automation.workflow',
     'automation.cleanup.workflow',
     'autopost.workflow',
     'clipping.workflow',
+    'clipping.workflow.v2',
     'digest.email.workflow.v2',
     'generate.video.workflow',
     'process.media.workflow',
