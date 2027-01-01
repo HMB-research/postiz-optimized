@@ -37,7 +37,12 @@
     "docker-build": "./var/docker/docker-build.sh",
     "docker-create": "./var/docker/docker-create.sh",
     "postinstall": "pnpm run prisma-generate",
-    "test": "jest --coverage --detectOpenHandles --reporters=default --reporters=jest-junit"
+    "test": "node --test --test-concurrency=1 lean/tests/*.test.cjs lean/facebook-events/*.test.mjs",
+    "lint": "oxlint apps libraries lean",
+    "format": "oxfmt --write",
+    "format:check": "oxfmt --check",
+    "typecheck": "tsrs --fast --noEmit --incremental false -p apps/frontend && pnpm run typecheck:server apps/backend/tsconfig.build.json && pnpm run typecheck:server apps/orchestrator/tsconfig.build.json",
+    "typecheck:server": "tsrs --fast --noEmit --incremental false --module preserve --moduleResolution bundler --resolvePackageJsonExports false --resolvePackageJsonImports false -p"
   },
   "dependencies": {
     "@ag-ui/mastra": "2.1.1",
@@ -247,7 +252,7 @@
     "@types/compression": "1.8.1",
     "@types/cookie-parser": "1.4.10",
     "@types/express": "5.0.6",
-    "@types/jest": "30.0.0",
+    "@types/jsdom": "21.1.7",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@types/qrcode": "1.5.6",
@@ -255,32 +260,18 @@
     "@types/react-dom": "19.3.0",
     "@types/yargs": "17.0.35",
     "@vitejs/plugin-react": "6.3.1",
-    "@vitest/coverage-v8": "5.1.2",
-    "@vitest/ui": "5.1.2",
-    "babel-jest": "30.5.2",
     "cross-env": "10.1.0",
     "esbuild": "0.28.2",
-    "eslint": "10.17.0",
-    "eslint-config-next": "16.5.1",
-    "jest": "30.5.2",
-    "jest-environment-jsdom": "30.5.2",
-    "jest-environment-node": "30.5.2",
-    "jest-junit": "17.0.0",
-    "jest-mock-extended": "4.0.2",
+    "oxfmt": "0.85.0",
+    "oxlint": "1.100.0",
     "postcss": "8.5.35",
-    "prettier": "3.10.2",
-    "ts-jest": "29.4.15",
+    "tsrs": "7.1.1",
     "tsup": "9.0.0",
     "typescript": "6.0.3",
     "vite": "8.4.2",
-    "vite-tsconfig-paths": "6.1.1",
-    "vitest": "5.1.2"
+    "vite-tsconfig-paths": "6.1.1"
   },
   "volta": {
     "node": "22.24.0"
-  },
-  "jest-junit": {
-    "outputDirectory": "./reports",
-    "outputName": "junit.xml"
   }
 }

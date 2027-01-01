@@ -31,9 +31,7 @@ const SIGNED_KEY_REQUEST_TYPE = [
   { name: 'deadline', type: 'uint256' },
 ] as const;
 
-@Rules(
-  'Farcaster/Warpcast can only accept pictures'
-)
+@Rules('Farcaster/Warpcast can only accept pictures')
 export class FarcasterProvider
   extends SocialAbstract
   implements SocialProvider
@@ -51,11 +49,11 @@ export class FarcasterProvider
   dto = FarcasterDto;
 
   override async checkValidity(
-    list: Array<ValidityMedia[]>
+    list: Array<ValidityMedia[]>,
   ): Promise<string | true> {
     if (
       list?.some((item) =>
-        item?.some((field) => (field?.path?.indexOf?.('mp4') ?? -1) > -1)
+        item?.some((field) => (field?.path?.indexOf?.('mp4') ?? -1) > -1),
       )
     ) {
       return 'Can only accept images';
@@ -78,7 +76,7 @@ export class FarcasterProvider
   async generateAuthUrl() {
     const state = makeSecureId(17);
     return {
-      url: `${process.env.NEYNAR_CLIENT_ID}||${state}` || '',
+      url: `${process.env.NEYNAR_CLIENT_ID}||${state}`,
       codeVerifier: makeSecureId(10),
       state,
     };
@@ -91,16 +89,17 @@ export class FarcasterProvider
   }> {
     if (!process.env.NEYNAR_APP_FID || !process.env.NEYNAR_APP_MNEMONIC) {
       throw new Error(
-        'Farcaster is not configured: set NEYNAR_APP_FID and NEYNAR_APP_MNEMONIC'
+        'Farcaster is not configured: set NEYNAR_APP_FID and NEYNAR_APP_MNEMONIC',
       );
     }
 
     const appFid = Number(process.env.NEYNAR_APP_FID);
     const signer = await getNeynarClient().createSigner();
     const deadline = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
-    const { mnemonicToAccount } = require('viem/accounts') as typeof import('viem/accounts');
+    const { mnemonicToAccount } =
+      require('viem/accounts') as typeof import('viem/accounts');
     const signature = await mnemonicToAccount(
-      process.env.NEYNAR_APP_MNEMONIC
+      process.env.NEYNAR_APP_MNEMONIC,
     ).signTypedData({
       domain: SIGNED_KEY_REQUEST_VALIDATOR_EIP_712_DOMAIN,
       types: { SignedKeyRequest: SIGNED_KEY_REQUEST_TYPE },
@@ -130,7 +129,7 @@ export class FarcasterProvider
   }
 
   async signerStatus(
-    signerUuid: string
+    signerUuid: string,
   ): Promise<{ status: string; code?: string }> {
     const signer = await getNeynarClient().lookupSigner({ signerUuid });
     if (signer.status !== 'approved') {
@@ -150,7 +149,7 @@ export class FarcasterProvider
           username: user.username,
           display_name: user.display_name,
           pfp_url: user.pfp_url,
-        })
+        }),
       ).toString('base64'),
     };
   }
@@ -175,7 +174,7 @@ export class FarcasterProvider
   async post(
     id: string,
     accessToken: string,
-    postDetails: PostDetails<FarcasterDto>[]
+    postDetails: PostDetails<FarcasterDto>[],
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
     const ids: { releaseURL: string; postId: string }[] = [];
@@ -223,7 +222,7 @@ export class FarcasterProvider
     lastCommentId: string | undefined,
     accessToken: string,
     postDetails: PostDetails<FarcasterDto>[],
-    integration: Integration
+    integration: Integration,
   ): Promise<PostResponse[]> {
     const [commentPost] = postDetails;
     const ids: { releaseURL: string; postId: string }[] = [];
@@ -266,7 +265,7 @@ export class FarcasterProvider
     integrationId: string,
     accessToken: string,
     postId: string,
-    date: number
+    date: number,
   ): Promise<AnalyticsData[]> {
     const today = dayjs().format('YYYY-MM-DD');
 
@@ -292,11 +291,11 @@ export class FarcasterProvider
               // A cast deleted from one channel must not hide the others
               console.error(
                 'Error fetching Farcaster post analytics:',
-                err?.cause?.code || err?.message || err
+                err?.cause?.code || err?.message || err,
               );
               return undefined;
             }
-          })
+          }),
         )
       ).filter((cast) => !!cast);
 
@@ -310,7 +309,7 @@ export class FarcasterProvider
           recasts: all.recasts + (cast.reactions?.recasts_count || 0),
           replies: all.replies + (cast.replies?.count || 0),
         }),
-        { likes: 0, recasts: 0, replies: 0 }
+        { likes: 0, recasts: 0, replies: 0 },
       );
 
       return [
@@ -333,7 +332,7 @@ export class FarcasterProvider
     } catch (err: any) {
       console.error(
         'Error fetching Farcaster post analytics:',
-        err?.cause?.code || err?.message || err
+        err?.cause?.code || err?.message || err,
       );
       return [];
     }
@@ -345,15 +344,14 @@ export class FarcasterProvider
     mcp: {
       title: 'Search Channels',
       name: 'channelsSearch',
-      description:
-        'Search the Farcaster channels a cast can be posted to',
+      description: 'Search the Farcaster channels a cast can be posted to',
     },
   })
   async subreddits(
     accessToken: string,
     data: any,
     id: string,
-    integration: Integration
+    integration: Integration,
   ) {
     const search = await getNeynarClient().searchChannels({
       q: data.word,
