@@ -46,6 +46,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Lint with Oxlint
+        run: pnpm run lint --quiet
+
+      - name: Check formatting of changed source files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only -z --diff-filter=ACMR "$BASE_SHA...HEAD" -- \
+            '*.js' '*.jsx' '*.cjs' '*.mjs' '*.ts' '*.tsx' '*.cts' '*.mts' \
+            'package.json' '*/package.json' '*tsconfig*.json' '.ox*.json' |
+            xargs -0 -r pnpm run format:check --no-error-on-unmatched-pattern --
+
       - name: Build
         run: |
           pnpm run prisma-generate
@@ -54,9 +67,12 @@ jobs:
           cargo build --locked --release --manifest-path lean/dispatcher/Cargo.toml
           cargo build --locked --release --manifest-path lean/gateway/Cargo.toml
 
+      - name: Type check web and server projects with tsrs
+        run: pnpm run typecheck
+
       - name: Test providers, uploads, standby and both PostgreSQL schedulers
         env:
           POSTIZ_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/queue_test
           POSTIZ_DISPATCH_BIN: ${{ github.workspace }}/lean/dispatcher/target/release/postiz-dispatch
           POSTIZ_GATEWAY_BIN: ${{ github.workspace }}/lean/gateway/target/release/postiz-gateway
-        run: node --test --test-concurrency=1 lean/tests/*.test.cjs lean/facebook-events/*.test.mjs
+        run: pnpm test

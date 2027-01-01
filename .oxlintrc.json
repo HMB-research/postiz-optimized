@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "oxc", "unicorn", "react", "nextjs", "jsx-a11y"],
+  "categories": { "correctness": "warn" },
+  "settings": { "next": { "rootDir": ["apps/frontend/"] } },
+  "rules": {
+    "no-unused-vars": "off",
+    "typescript/no-non-null-asserted-optional-chain": "off",
+    "no-debugger": "error",
+    "no-constant-binary-expression": "error",
+    "no-dupe-keys": "error",
+    "no-unreachable": "error",
+    "react/rules-of-hooks": "error"
+  },
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/.next/**",
+    "**/coverage/**",
+    "**/target/**",
+    "**/public/**",
+    "**/next-env.d.ts"
+  ]
+}

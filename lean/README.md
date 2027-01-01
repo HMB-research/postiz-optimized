@@ -198,6 +198,14 @@ sleep 60
 ./measure.py > warm.csv
 ```
 
+### Development checks
+
+Use the Node.js and pnpm versions in the root `package.json`. Run `pnpm install --frozen-lockfile` and `pnpm run prisma-generate` from the repository root.
+
+- `pnpm run lint --quiet` reports Oxlint errors. Omit `--quiet` to see warnings.
+- `pnpm run format <paths>` applies Oxfmt. Use `pnpm run format:check <paths>` to check without writing. Pass the edited files to avoid reformatting unrelated code. CI checks changed JavaScript, TypeScript and tooling configuration files on pull requests.
+- `pnpm run typecheck` checks the frontend, backend and orchestrator with tsrs without emitting files. On a fresh checkout, run `pnpm --filter ./apps/frontend exec next typegen` first to generate Next.js route types. CI checks after the production build. The `--fast` preset can produce different diagnostics from TypeScript. Nest and Next.js still run their own compiler checks during builds. The server check uses `module: preserve` and bundler resolution with package exports and imports disabled to approximate legacy Node lookup. Nest still emits CommonJS.
+
 ### Regression tests
 
 From the repository root, install the locked dependencies and provide a disposable, empty PostgreSQL database named queue_test in POSTIZ_TEST_DATABASE_URL. The dispatcher test truncates the jobs table in this test database. Run these files serially because Lite and the Rust dispatcher use the same exclusive database lock. Use a dedicated test instance.
@@ -205,7 +213,10 @@ From the repository root, install the locked dependencies and provide a disposab
 ```sh
 pnpm run build:backend && pnpm run build:orchestrator && node lean/bundle.cjs
 cargo build --manifest-path lean/dispatcher/Cargo.toml --release --locked
-POSTIZ_DISPATCH_BIN="$PWD/lean/dispatcher/target/release/postiz-dispatch" node --test --test-concurrency=1 lean/tests/*.test.cjs
+cargo build --manifest-path lean/gateway/Cargo.toml --release --locked
+export POSTIZ_DISPATCH_BIN="$PWD/lean/dispatcher/target/release/postiz-dispatch"
+export POSTIZ_GATEWAY_BIN="$PWD/lean/gateway/target/release/postiz-gateway"
+pnpm test
 ```
 
 ## Standby for intermittent use

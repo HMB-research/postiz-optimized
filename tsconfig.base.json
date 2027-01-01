@@ -2,7 +2,7 @@
   "compilerOptions": {
     "rootDir": ".",
     "ignoreDeprecations": "6.0",
-    "types": ["node", "jest"],
+    "types": ["node"],
     "sourceMap": true,
     "declaration": false,
     "moduleResolution": "node",
@@ -19,7 +19,6 @@
     "lib": ["es2022", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
-    "baseUrl": ".",
     "incremental": true,
     "strictNullChecks": false,
     "noImplicitAny": true,
@@ -27,17 +26,21 @@
     "noFallthroughCasesInSwitch": true,
     "strict": true,
     "paths": {
-      "@atproto/api": ["node_modules/@atproto/api/dist/index.d.ts"],
-      "node-telegram-bot-api/node": ["node_modules/node-telegram-bot-api/dist/node/index.d.ts"],
-      "@langchain/langgraph/prebuilt": ["node_modules/@langchain/langgraph/dist/prebuilt/index.d.ts"],
-      "@gitroom/backend/*": ["apps/backend/src/*"],
-      "@gitroom/frontend/*": ["apps/frontend/src/*"],
-      "@gitroom/helpers/*": ["libraries/helpers/src/*"],
-      "@gitroom/nestjs-libraries/*": ["libraries/nestjs-libraries/src/*"],
-      "@gitroom/react/*": ["libraries/react-shared-libraries/src/*"],
-      "@gitroom/plugins/*": ["libraries/plugins/src/*"],
-      "@gitroom/orchestrator/*": ["apps/orchestrator/src/*"],
-      "@gitroom/extension/*": ["apps/extension/src/*"]
+      "@atproto/api": ["./node_modules/@atproto/api/dist/index.d.ts"],
+      "node-telegram-bot-api/node": [
+        "./node_modules/node-telegram-bot-api/dist/node/index.d.ts"
+      ],
+      "@langchain/langgraph/prebuilt": [
+        "./node_modules/@langchain/langgraph/dist/prebuilt/index.d.ts"
+      ],
+      "@gitroom/backend/*": ["./apps/backend/src/*"],
+      "@gitroom/frontend/*": ["./apps/frontend/src/*"],
+      "@gitroom/helpers/*": ["./libraries/helpers/src/*"],
+      "@gitroom/nestjs-libraries/*": ["./libraries/nestjs-libraries/src/*"],
+      "@gitroom/react/*": ["./libraries/react-shared-libraries/src/*"],
+      "@gitroom/plugins/*": ["./libraries/plugins/src/*"],
+      "@gitroom/orchestrator/*": ["./apps/orchestrator/src/*"],
+      "@gitroom/extension/*": ["./apps/extension/src/*"]
     }
   },
   "exclude": ["node_modules", "tmp"]
