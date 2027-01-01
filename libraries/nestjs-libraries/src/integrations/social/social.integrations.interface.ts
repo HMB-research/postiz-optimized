@@ -246,6 +246,8 @@ export interface SocialProvider
   refreshErrorMessage?(err: any): string | undefined;
   dto?: any;
   maxLength: (additionalSettings?: any, settings?: any) => number;
+  // Some formats represent a single dated object, not a repeatable feed item.
+  singleEvent?(settings: any): boolean;
   checkValidity(
     posts: Array<{ path: string; thumbnail?: string; alt?: string }[]>,
     settings: any,

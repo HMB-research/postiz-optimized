@@ -72,6 +72,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           mainUrl={process.env.MAIN_URL || ''}
           mcpUrl={process.env.MCP_URL}
           dub={!!process.env.STRIPE_PUBLISHABLE_KEY}
+          facebookEventsEnabled={!!process.env.FACEBOOK_EVENTS_SOCKET_DIR}
           facebookPixel={process.env.NEXT_PUBLIC_FACEBOOK_PIXEL!}
           xPixel={process.env.NEXT_PUBLIC_X_PIXEL || ''}
           xPixelEvents={process.env.NEXT_PUBLIC_X_PIXEL_EVENTS || ''}

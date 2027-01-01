@@ -58,4 +58,6 @@ jobs:
         env:
           POSTIZ_TEST_DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/queue_test
           POSTIZ_DISPATCH_BIN: ${{ github.workspace }}/lean/dispatcher/target/release/postiz-dispatch
-        run: node --test --test-concurrency=1 lean/tests/*.test.cjs
+        run: |
+          node --test --test-concurrency=1 lean/tests/*.test.cjs lean/facebook-events/*.test.mjs
+          pnpm exec jest --runInBand --preset ts-jest --testEnvironment node --config '{}' libraries/nestjs-libraries/src/dtos/posts/providers-settings/facebook.dto.spec.ts

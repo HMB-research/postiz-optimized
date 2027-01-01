@@ -1306,6 +1306,11 @@ export class PostsService {
           errors = err?.message || 'Invalid media';
         }
 
+        if (provider.singleEvent?.(settings) &&
+            !stripHtmlValidation('normal', post.value?.[0]?.content || '', true).trim()) {
+          errors = 'Enter an event description';
+        }
+
         const maximumCharacters = provider.maxLength(
           additionalSettings,
           settings
@@ -1371,6 +1376,11 @@ export class PostsService {
     // an automation of another organization or platform is never attached,
     // and one that was deleted since the editor loaded the post is removed
     for (const post of body.posts) {
+      if (body.inter && this._integrationManager.getSocialIntegration(
+        (post.settings as any)?.__type
+      )?.singleEvent?.(post.settings)) {
+        throw new BadRequestException('Create a separate event for each date');
+      }
       if (
         post.automationId &&
         !(await this._automationService.canAttach(
@@ -1744,6 +1754,31 @@ export class PostsService {
     }
 
     const state: State = status === 'draft' ? 'DRAFT' : 'QUEUE';
+    if (state === 'QUEUE') {
+      const provider = this._integrationManager.getSocialIntegration(
+        getPostById.integration.providerIdentifier
+      );
+      const settings = JSON.parse(getPostById.settings || '{}');
+      if (provider?.singleEvent?.(settings)) {
+        if (getPostById.intervalInDays) {
+          throw new BadRequestException('Create a separate event for each date');
+        }
+        // Drafts can be saved incomplete. Check the entire thread before enqueueing.
+        const items = await this.getPostsRecursively(id, false, orgId);
+        const [check] = await this.validatePosts(orgId, [{
+          integration: { id: getPostById.integrationId },
+          settings,
+          value: items.map((item) => ({
+            content: item.content,
+            image: JSON.parse(item.image || '[]'),
+          })),
+        }]);
+        if (!check.valid || check.errors !== true || check.tooLong) {
+          throw new BadRequestException(check.settingsError ||
+            (typeof check.errors === 'string' ? check.errors : 'Invalid event description'));
+        }
+      }
+    }
     await this._postRepository.changeState(id, state);
 
     try {

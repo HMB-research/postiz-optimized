@@ -1,0 +1,14 @@
+{
+  "name": "postiz-facebook-events",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "login": "node worker.mjs login",
+    "start": "node worker.mjs serve",
+    "test": "node --test *.test.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}

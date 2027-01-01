@@ -10,6 +10,7 @@ import {
   PostResponse,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import { publishPageEvent } from './facebook.events';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import dayjs from 'dayjs';
 import {
@@ -94,10 +95,28 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
   }
   dto = FacebookDto;
 
+  singleEvent(settings: FacebookDto) {
+    return settings?.post_type === 'event';
+  }
+
   override async checkValidity(
-    [firstPost]: Array<ValidityMedia[]>,
+    [firstPost, ...comments]: Array<ValidityMedia[]>,
     settings: any
   ): Promise<string | true> {
+    if (settings?.post_type === 'event') {
+      if (!process.env.FACEBOOK_EVENTS_SOCKET_DIR) {
+        return 'Facebook Events is disabled on this server';
+      }
+      if (comments.length) {
+        return 'Facebook Events cannot include follow-up comments';
+      }
+      if (
+        firstPost?.length > 1 ||
+        firstPost?.some((media) => !/\.(?:jpe?g|png)(?:[?#]|$)/i.test(media.path))
+      ) {
+        return 'Attach at most one JPEG or PNG event cover';
+      }
+    }
     if (settings?.post_type === 'story') {
       if (!firstPost?.length) {
         return 'Story should have at least one media';
@@ -624,6 +643,27 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
+    if (firstPost?.settings?.post_type === 'event') {
+      const valid = await this.checkValidity(
+        postDetails.map((post) => post.media || []),
+        firstPost.settings
+      );
+      if (valid !== true) throw new BadBody(this.identifier, '{}', '{}', valid);
+      return [
+        await publishPageEvent(integration, firstPost, async (path) => {
+          const chunks: Buffer[] = [];
+          let size = 0;
+          for await (const chunk of await this.mediaStream(path, this.identifier)) {
+            size += chunk.length;
+            if (size > 10 * 1024 * 1024) {
+              throw new BadBody(this.identifier, '{}', '{}', 'Event cover exceeds 10 MiB');
+            }
+            chunks.push(chunk);
+          }
+          return Buffer.concat(chunks);
+        }),
+      ];
+    }
     const isStory = firstPost?.settings?.post_type === 'story';
 
     if (isStory) {

@@ -76,6 +76,28 @@ export const FacebookPreview: FC<{
   // applied, and disappears (plain text) when it would be dropped. A link
   // preview URL also drops it: Facebook publishes the link card instead.
   const control = useFormContext()?.control;
+  const postType = useWatch({ control, name: 'post_type' }) as
+    | string
+    | undefined;
+  const isEvent = postType === 'event';
+  const eventName = useWatch({ control, name: 'event_name' }) as
+    | string
+    | undefined;
+  const eventStart = useWatch({ control, name: 'event_start' }) as
+    | string
+    | undefined;
+  const eventEnd = useWatch({ control, name: 'event_end' }) as
+    | string
+    | undefined;
+  const eventLocation = useWatch({ control, name: 'event_location' }) as
+    | string
+    | undefined;
+  const eventTicketUrl = useWatch({ control, name: 'event_ticket_url' }) as
+    | string
+    | undefined;
+  const eventTimezone = useWatch({ control, name: 'event_timezone' }) as
+    | string
+    | undefined;
   const linkUrl = useWatch({ control, name: 'url' }) as string | undefined;
   const preset = useWatch({ control, name: 'text_format_preset_id' }) as
     | string
@@ -86,12 +108,23 @@ export const FacebookPreview: FC<{
     true
   );
   const background =
+    !isEvent &&
     !!preset &&
     !linkUrl?.trim() &&
     !topValue?.[0]?.image?.length &&
     firstText.length <= FACEBOOK_PRESET_MAX_CHARS
       ? getPresetBackground(preset)
       : undefined;
+  const safeTicketUrl =
+    eventTicketUrl && /^https:\/\//i.test(eventTicketUrl.trim())
+      ? eventTicketUrl.trim()
+      : undefined;
+  const eventScheduleText = [
+    eventStart?.replace('T', ' '),
+    eventEnd?.replace('T', ' '),
+  ]
+    .filter(Boolean)
+    .join(' - ');
 
   const renderContent = topValue.map((p) => {
     const newContent = stripHtmlValidation(
@@ -160,40 +193,98 @@ export const FacebookPreview: FC<{
           </div>
         </div>
       </div>
-      {background ? (
-        <div
-          dir="auto"
-          className="-mx-[15px] min-h-[320px] flex items-center justify-center text-center px-[32px] py-[32px] text-[28px] font-[700] leading-[36px] whitespace-pre-line break-words"
-          style={{ background: background.background, color: background.text }}
-          dangerouslySetInnerHTML={{
-            __html: renderContent?.[0]?.text,
-          }}
-        />
-      ) : (
-        <div
-          dir="auto"
-          className="text-[14px] font-[400] whitespace-pre-line"
-          dangerouslySetInnerHTML={{
-            __html: renderContent?.[0]?.text,
-          }}
-        />
-      )}
-      {!!renderContent?.[0]?.images?.length && (
-        <div className="h-[280px] -mx-[15px] overflow-hidden flex">
-          {renderContent?.[0]?.images.map((image, index) => (
-            <a
-              key={`image_${index}`}
-              className="flex-1"
-              href={mediaDir.set(image.path)}
-              target="_blank"
-            >
-              <VideoOrImage autoplay={true} src={mediaDir.set(image.path)} />
-            </a>
-          ))}
+      {isEvent ? (
+        <div className="flex flex-col gap-[12px]">
+          <div className="border border-borderLinkedin bg-bgCommentFacebook rounded-[8px] overflow-hidden">
+            {!!renderContent?.[0]?.images?.[0] && (
+              <a
+                className="block h-[220px] overflow-hidden"
+                href={mediaDir.set(renderContent[0].images[0].path)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <VideoOrImage
+                  autoplay={true}
+                  src={mediaDir.set(renderContent[0].images[0].path)}
+                />
+              </a>
+            )}
+            <div className="p-[12px] flex flex-col gap-[4px]">
+              {(eventScheduleText || eventTimezone) && (
+                <div className="text-[12px] font-[500] text-[#A3A3A3]">
+                  {eventScheduleText}
+                  {eventTimezone ? ` (${eventTimezone})` : ''}
+                </div>
+              )}
+              <div className="text-[16px] font-[700]">
+                {eventName?.trim() || 'Event name'}
+              </div>
+              {eventLocation?.trim() && (
+                <div className="text-[13px] text-[#A3A3A3]">
+                  {eventLocation}
+                </div>
+              )}
+              {safeTicketUrl && (
+                <a
+                  href={safeTicketUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[12px] underline w-fit break-all"
+                >
+                  {safeTicketUrl}
+                </a>
+              )}
+            </div>
+          </div>
+          <div
+            dir="auto"
+            className="text-[14px] font-[400] whitespace-pre-line"
+            dangerouslySetInnerHTML={{
+              __html: renderContent?.[0]?.text,
+            }}
+          />
         </div>
-      )}
-      {!renderContent?.[0]?.images?.length && (
-        <LinkPreviewCard url={linkUrl} />
+      ) : (
+        <>
+          {background ? (
+            <div
+              dir="auto"
+              className="-mx-[15px] min-h-[320px] flex items-center justify-center text-center px-[32px] py-[32px] text-[28px] font-[700] leading-[36px] whitespace-pre-line break-words"
+              style={{
+                background: background.background,
+                color: background.text,
+              }}
+              dangerouslySetInnerHTML={{
+                __html: renderContent?.[0]?.text,
+              }}
+            />
+          ) : (
+            <div
+              dir="auto"
+              className="text-[14px] font-[400] whitespace-pre-line"
+              dangerouslySetInnerHTML={{
+                __html: renderContent?.[0]?.text,
+              }}
+            />
+          )}
+          {!!renderContent?.[0]?.images?.length && (
+            <div className="h-[280px] -mx-[15px] overflow-hidden flex">
+              {renderContent?.[0]?.images.map((image, index) => (
+                <a
+                  key={`image_${index}`}
+                  className="flex-1"
+                  href={mediaDir.set(image.path)}
+                  target="_blank"
+                >
+                  <VideoOrImage autoplay={true} src={mediaDir.set(image.path)} />
+                </a>
+              ))}
+            </div>
+          )}
+          {!renderContent?.[0]?.images?.length && (
+            <LinkPreviewCard url={linkUrl} />
+          )}
+        </>
       )}
       <div className="flex text-textLinkedin text-[12px] font-[400] items-center">
         <div className="flex flex-1 gap-[10px] items-center">
