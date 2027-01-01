@@ -67,7 +67,7 @@ function fixture() {
 
 test('replay after a durable timer publishes once and can be found by postId', async () => {
   const { opts, id, tasks, calls } = fixture();
-  await store.start('postWorkflowV112', opts);
+  await store.start('postWorkflowV113', opts);
   const sleeping = await turn(opts.workflowId, tasks);
   assert.equal(sleeping.history.length, 2);
   assert.ok(sleeping.due > new Date());

@@ -7,6 +7,8 @@ import { UsersService } from '@gitroom/nestjs-libraries/database/prisma/users/us
 import { getCookieUrlFromDomain } from '@gitroom/helpers/subdomain/subdomain.management';
 import { HttpForbiddenException } from '@gitroom/nestjs-libraries/services/exception.filter';
 import { setSentryUserContext } from '@gitroom/nestjs-libraries/sentry/initialize.sentry';
+import { BlockedDomainsService } from '@gitroom/nestjs-libraries/database/prisma/blocked-domains/blocked-domains.service';
+import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 
 export const removeAuth = (res: Response) => {
   res.cookie('auth', '', {
@@ -22,6 +24,25 @@ export const removeAuth = (res: Response) => {
     maxAge: -1,
   });
   res.header('logout', 'true');
+};
+
+// The browser that asks for a channel connection keeps a cookie, stored with
+// the connection state: when the platform sends another browser back, that
+// one is asked before the channel is connected
+export const connectBrowser = (req: Request, res: Response) => {
+  const browser = req.cookies?.connect || makeSecureId(32);
+  res.cookie('connect', browser, {
+    domain: getCookieUrlFromDomain(process.env.FRONTEND_URL!),
+    ...(!process.env.NOT_SECURED
+      ? {
+          secure: true,
+          httpOnly: true,
+          sameSite: 'none',
+        }
+      : {}),
+    expires: new Date(Date.now() + 1000 * 60 * 60),
+  });
+  return browser;
 };
 
 // the selected org or impersonated user is gone: refuse the request instead
@@ -43,11 +64,52 @@ const refuseStaleSelection = (res: Response, cookie: string) => {
   res.status(403).send();
 };
 
+// the main website only reports page views (with the visitor's tracking
+// cookies), so that is all it may call with cookies
+const mainUrlPaths = ['/public/t'];
+
+// the origins main.ts lets call a path of the API with the visitor's cookies
+export const trustedOrigins = (path?: string) => [
+  process.env.FRONTEND_URL,
+  'http://localhost:6274',
+  ...(process.env.MAIN_URL && path && mainUrlPaths.includes(path)
+    ? [process.env.MAIN_URL]
+    : []),
+  // Optional: the Canva app calls the public API from its iframe origin
+  // (browsers send it lowercase, e.g. https://app-aabbcc.canva-apps.com)
+  ...(process.env.CANVA_APP_ORIGIN
+    ? [process.env.CANVA_APP_ORIGIN.trim().replace(/\/+$/, '').toLowerCase()]
+    : []),
+];
+
+// A form on another website is sent with the visitor's session cookie and
+// without a CORS preflight, so CORS never sees it. The cookie is
+// SameSite=None only when secured, and a browser names the page that wrote
+// the request in Origin on everything that is not a GET or HEAD
+const crossSiteWrite = (req: Request) => {
+  if (
+    process.env.NOT_SECURED ||
+    ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ||
+    req.headers['sec-fetch-site'] === 'same-origin'
+  ) {
+    return false;
+  }
+
+  const { origin } = req.headers;
+  if (!origin) {
+    // not a browser, unless it says where the request came from
+    return req.headers['sec-fetch-site'] === 'cross-site';
+  }
+
+  return !trustedOrigins(req.originalUrl.split('?')[0]).includes(origin);
+};
+
 @Injectable()
 export class AuthMiddleware implements NestMiddleware {
   constructor(
     private _organizationService: OrganizationService,
-    private _userService: UsersService
+    private _userService: UsersService,
+    private _blockedDomainsService: BlockedDomainsService
   ) {}
   async use(req: Request, res: Response, next: NextFunction) {
     // The browser's own (httpOnly) session first: a page can set the header,
@@ -57,6 +119,15 @@ export class AuthMiddleware implements NestMiddleware {
     if (!auth) {
       throw new HttpForbiddenException();
     }
+
+    // only the cookie rides along by itself: a request that signs in with
+    // the header was written by its sender. Answered here, the forbidden
+    // exception would also sign the visitor out
+    if (req.cookies.auth && crossSiteWrite(req)) {
+      res.status(403).json({ msg: 'Cross-site request refused' });
+      return;
+    }
+
     try {
       // Verify the JWT signature only. Never trust authorization-relevant
       // claims (id, isSuperAdmin, activated) from the token body — always
@@ -70,8 +141,12 @@ export class AuthMiddleware implements NestMiddleware {
         throw new HttpForbiddenException();
       }
 
-      // a reset link or an activation link is not a session
-      if (payload.type === 'forgot' || payload.activated === false) {
+      // a reset, deletion or activation link is not a session
+      if (
+        payload.type === 'forgot' ||
+        payload.type === 'delete-account' ||
+        payload.activated === false
+      ) {
         throw new HttpForbiddenException();
       }
 
@@ -88,6 +163,19 @@ export class AuthMiddleware implements NestMiddleware {
       // signed before the password was reset or the account was activated
       if (AuthService.issuedBefore(payload, user.sessionsValidAfter)) {
         throw new HttpForbiddenException();
+      }
+
+      // a domain listed after the account signed up. Answered here: the
+      // forbidden exception would sign the account out and let it sign in
+      // again. Super admins stay in, they are the ones who can unlist it
+      if (
+        !user.isSuperAdmin &&
+        (await this._blockedDomainsService.isBlockedDomain(
+          user.email.split('@').pop()
+        ))
+      ) {
+        res.status(400).json({ msg: 'This email domain is not allowed' });
+        return;
       }
 
       const impersonate = req.cookies.impersonate || req.headers.impersonate;

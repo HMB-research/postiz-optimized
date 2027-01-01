@@ -527,6 +527,9 @@ importers:
       dayjs:
         specifier: 1.11.23
         version: 1.11.23
+      disposable-email-domains-js:
+        specifier: 2.11.0
+        version: 2.11.0
       dotenv:
         specifier: 18.0.10
         version: 18.0.10
@@ -539,6 +542,9 @@ importers:
       evp_bytestokey:
         specifier: 1.0.3
         version: 1.0.3
+      fakefilter:
+        specifier: 1.1.1770
+        version: 1.1.1770
       file-type:
         specifier: 22.3.0
         version: 22.3.0(supports-color@8.1.1)
@@ -9715,6 +9721,9 @@ packages:
     resolution: {integrity: sha512-GYqKi1aH7PJXxdhTeZBFrg8vUBeKXi+cNprXsC1kpJcbcVnV9wBsrOu1cQEdG0WeQwlfHiy3XvnKfIrJ2R0NzQ==}
     hasBin: true
 
+  disposable-email-domains-js@2.11.0:
+    resolution: {integrity: sha512-sBrFvBTW1Ow96R8lzGuW4rNOUHabj8cOwu5oMSfCDThZiCyrUhBV+0aiVN4Id5E4tYcdrok4MaHUwfbsYlv8bA==}
+
   dnd-core@16.0.1:
     resolution: {integrity: sha512-HK294sl7tbw6F6IeuK16YSBUoorvHpY8RHO+9yFfaJyCDVb6n7PRcezrOEOa2SBCqiYpemh5Jx20ZcjKdFAVng==}
 
@@ -10197,6 +10206,9 @@ packages:
   eyes@0.1.8:
     resolution: {integrity: sha512-GipyPsXO1anza0AOZdy69Im7hGFCNB7Y/NGjDlZGJ3GJJLtwNSb2vrzYrTYJRrRloVx7pl+bhUaTB8yiccPvFQ==}
     engines: {node: '> 0.1.90'}
+
+  fakefilter@1.1.1770:
+    resolution: {integrity: sha512-AHJj1ZNUGpYmc+WGiE0hPIC5oEhbHiGf1/ZJgef3syRXfM4sXzni3Y41PR2qh2AahRmKDukE7C0Oh/nkhO8Ohg==}
 
   fast-check@3.23.2:
     resolution: {integrity: sha512-h5+1OzzfCC3Ef7VbtKdcv7zsstUQwUDlYpUTvjeUsJAssPgLn7QzbboPtL5ro04Mq0rPOsMzl7q5hIbRs2wD1A==}
@@ -14286,6 +14298,7 @@ packages:
 
   rpc-websockets@9.3.5:
     resolution: {integrity: sha512-4mAmr+AEhPYJ9TmDtxF3r3ZcbWy7W8kvZ4PoZYw/Xgp2J7WixjwTgiQZsoTDvch5nimmg3Ay6/0Kuh9oIvVs9A==}
+    deprecated: This version is deprecated. Please upgrade to rpc-websockets@10.
 
   rrweb-cssom@0.8.0:
     resolution: {integrity: sha512-guoltQEx+9aMf2gDZ0s62EcV8lsXR+0w8915TC3ITdn2YueuNjdAYh/levpU9nFaoChh9RUS5ZdQMrKfVEN9tw==}
@@ -26196,6 +26209,8 @@ snapshots:
 
   direction@1.0.4: {}
 
+  disposable-email-domains-js@2.11.0: {}
+
   dnd-core@16.0.1:
     dependencies:
       '@react-dnd/asap': 5.0.2
@@ -26930,6 +26945,8 @@ snapshots:
   extend@3.0.2: {}
 
   eyes@0.1.8: {}
+
+  fakefilter@1.1.1770: {}
 
   fast-check@3.23.2:
     dependencies:

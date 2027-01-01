@@ -6,8 +6,9 @@ const { join } = require('node:path');
 const root = '../../apps/backend/dist/libraries/nestjs-libraries/src/';
 
 test('registration reads all queue limits without loading social SDKs', () => {
-  const { socialIntegrationList } = require(root +
+  const { socialIntegrationList, IntegrationManager } = require(root +
     'integrations/integration.manager');
+  assert.ok(new IntegrationManager().getPlatforms().some(p => p.identifier === 'facebook'));
   const ids = socialIntegrationList.map((p) => [
     p.identifier,
     p.maxConcurrentJob,

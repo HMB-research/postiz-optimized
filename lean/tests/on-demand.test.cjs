@@ -22,6 +22,7 @@ test('discovery and rejected requests skip Mastra, valid requests share initiali
   const { getContext } = require(root + 'chat/async.storage');
   const app = express();
   const services = {
+    getPlatforms: () => [{ identifier: 'linkedin', name: 'LinkedIn' }],
     getOrgByApiKey: async (key) => (key === 'key' ? { id: 'local' } : null),
     getOrgByOAuthToken: async (key) =>
       key === 'pos_ok' ? { organization: { id: 'oauth' } } : null,
@@ -39,6 +40,7 @@ test('discovery and rejected requests skip Mastra, valid requests share initiali
     await new Promise((resolve) => setTimeout(resolve, 50));
     return {
       server: endpoint('direct'),
+      platformServer: async (platform) => endpoint(platform.identifier),
       oauthServer: endpoint('dynamic'),
       claudeOauthServer: endpoint('claude'),
       selfHostedServer: endpoint('relay'),
@@ -83,6 +85,8 @@ test('discovery and rejected requests skip Mastra, valid requests share initiali
   await Promise.all(
     [
       ['/mcp', 'key', 'direct/local'],
+      ['/mcp-oauth-dynamic-linkedin', 'pos_ok', 'linkedin/oauth'],
+      ['/mcp-oauth-claude-linkedin', 'pos_ok', 'linkedin/oauth'],
       ['/mcp/key', null, 'direct/local'],
       ['/mcp-oauth-chatgpt', 'pos_ok', 'dynamic/oauth'],
       ['/mcp-oauth-claude', 'pos_ok', 'claude/oauth'],
@@ -102,6 +106,7 @@ test('only authenticated MCP requests reach the optional worker', async (t) => {
   const app = express();
   const forwarded = [];
   const services = {
+    getPlatforms: () => [{ identifier: 'linkedin', name: 'LinkedIn' }],
     getOrgByApiKey: async (key) => (key === 'key' ? { id: 'local' } : null),
     getOrgByOAuthToken: async () => null,
   };

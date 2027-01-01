@@ -120,7 +120,7 @@ export async function sleep(duration: Duration) {
   try {
     if (
       ms > 1000 &&
-      (s.kind === 'postWorkflowV112' || s.kind === 'refreshTokenWorkflow')
+      ['postWorkflowV112', 'postWorkflowV113', 'refreshTokenWorkflow'].includes(s.kind)
     ) {
       await DBOS.recv('deadline', {
         timeoutSeconds: ms / 1000,

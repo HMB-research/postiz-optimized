@@ -7,7 +7,7 @@
   "keywords": [],
   "author": "",
   "engines": {
-    "node": "22.23.4"
+    "node": "22.24.0"
   },
   "packageManager": "pnpm@12.29.0",
   "scripts": {
@@ -147,10 +147,12 @@
     "cookie-parser": "1.4.7",
     "copy-to-clipboard": "4.0.2",
     "dayjs": "1.11.23",
+    "disposable-email-domains-js": "2.11.0",
     "dotenv": "18.0.10",
     "dotenv-cli": "11.1.0",
     "emoji-picker-react": "5.1.5",
     "evp_bytestokey": "1.0.3",
+    "fakefilter": "1.1.1770",
     "file-type": "22.3.0",
     "google-auth-library": "11.4.0",
     "googleapis": "191.0.0",
@@ -275,7 +277,7 @@
     "vitest": "5.1.2"
   },
   "volta": {
-    "node": "22.23.4"
+    "node": "22.24.0"
   },
   "jest-junit": {
     "outputDirectory": "./reports",

@@ -35,11 +35,13 @@ import {
   suggestedFeatures,
   useReconnectSuggested,
 } from '@gitroom/frontend/components/launches/reconnect.suggested';
+import { web3List } from '@gitroom/frontend/components/launches/web3/web3.list';
 import { useIntegrationList } from '@gitroom/frontend/components/launches/helpers/use.integration.list';
 import useCookie from 'react-use-cookie';
 import { Onboarding } from '@gitroom/frontend/components/onboarding/onboarding';
 import { ChannelsAfterPayment } from '@gitroom/frontend/components/layout/check.payment';
 import { HubspotInstalled } from '@gitroom/frontend/components/launches/hubspot.installed';
+import { ChannelReconnected } from '@gitroom/frontend/components/launches/channel.reconnected';
 import { ReviewAskBanner } from '@gitroom/frontend/components/launches/review.ask.banner';
 import { useModals } from '@gitroom/frontend/components/layout/new-modal';
 import { Input } from '@gitroom/react/form/input';
@@ -626,6 +628,35 @@ export const LaunchesComponent = () => {
             }
           )
         ).json();
+
+        const Web3Reconnect = web3List.find(
+          (item) => item.identifier === integration.identifier
+        )?.reconnect;
+        if (Web3Reconnect) {
+          modal.openModal({
+            title: t('reconnect_suggested_title', 'Reconnect {{name}}', {
+              name: integration.name,
+              interpolation: { escapeValue: false },
+            }),
+            withCloseButton: true,
+            classNames: {
+              modal: 'md',
+            },
+            children: (
+              <Web3Reconnect
+                account={integration.internalId}
+                nonce={url}
+                onComplete={(code, state) => {
+                  window.location.href = `/integrations/social/${
+                    integration.identifier
+                  }?code=${encodeURIComponent(code)}&state=${state}`;
+                }}
+              />
+            ),
+          });
+          return;
+        }
+
         window.location.href = url;
       },
     []
@@ -672,6 +703,11 @@ export const LaunchesComponent = () => {
       <Onboarding />
       <ChannelsAfterPayment integrations={integrations} />
       <HubspotInstalled />
+      <ChannelReconnected
+        integrations={integrations}
+        canEnable={user?.totalChannels! > totalNonDisabledChannels}
+        update={update}
+      />
       <CalendarWeekProvider integrations={sortedIntegrations}>
         {channelsOpen && (
           <div

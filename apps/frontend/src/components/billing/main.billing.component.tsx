@@ -395,12 +395,26 @@ const Accept: FC<{ resolve: (res: boolean) => void }> = ({ resolve }) => {
 
   const apply = useCallback(async () => {
     setLoading(true);
-    await fetch('/billing/apply-discount', {
-      method: 'POST',
-    });
-
-    resolve(true);
-    toaster.show('50% discount applied successfully');
+    try {
+      const { applied } = await (
+        await fetch('/billing/apply-discount', {
+          method: 'POST',
+        })
+      ).json();
+      if (applied) {
+        resolve(true);
+        toaster.show('50% discount applied successfully');
+        return;
+      }
+    } catch (err) {}
+    toaster.show(
+      t(
+        'billing_discount_failed',
+        'We could not apply the discount. Please contact support.'
+      ),
+      'warning'
+    );
+    setLoading(false);
   }, []);
 
   return (
@@ -615,11 +629,17 @@ export const MainBillingComponent: FC<{
               'No, keep it'
             ))
           ) {
+            setLoading(true);
             try {
-              const checkDiscount = await (
-                await fetch('/billing/check-discount')
-              ).json();
-              if (checkDiscount.offerCoupon) {
+              // the offer is optional: a slow or failed check must not block the cancel
+              const checkDiscount = await Promise.race([
+                fetch('/billing/check-discount')
+                  .then((res) => res.json())
+                  .catch((): null => null),
+                timer(5000).then((): null => null),
+              ]);
+              if (checkDiscount?.offerCoupon) {
+                setLoading(false);
                 const info = await new Promise((res) => {
                   modal.openModal({
                     title: 'Before you cancel',
@@ -967,7 +987,7 @@ export const MainBillingComponent: FC<{
           canceled={!!subscription.cancelAt}
         />
       )}
-      {!!subscription?.id && (
+      {!!subscription?.id && (!renewal || !!renewal.renewsAt) && (
         <div className="flex items-center gap-[16px] rounded-[12px] border border-newTableBorder bg-newBgColorInner shadow-previewShadow px-[24px] py-[20px] mobile:flex-col mobile:items-stretch mobile:p-[16px]">
           <div className="w-[48px] h-[48px] rounded-full bg-[#612bd3]/10 text-[#612bd3] flex items-center justify-center shrink-0 mobile:hidden">
             <svg

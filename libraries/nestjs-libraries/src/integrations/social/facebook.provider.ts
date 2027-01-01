@@ -10,6 +10,7 @@ import {
   PostResponse,
   SocialProvider,
 } from '@gitroom/nestjs-libraries/integrations/social/social.integrations.interface';
+import { publishPageEvent } from './facebook.events';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
 import dayjs from 'dayjs';
 import {
@@ -88,15 +89,34 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
   optionalScopes = ['pages_manage_metadata', 'pages_messaging'];
   override maxConcurrentJob = 500; // Facebook has reasonable rate limits
   editor = 'normal' as const;
+  autoLinkPreview = true;
   maxLength() {
     return 63206;
   }
   dto = FacebookDto;
 
+  singleEvent(settings: FacebookDto) {
+    return settings?.post_type === 'event';
+  }
+
   override async checkValidity(
-    [firstPost]: Array<ValidityMedia[]>,
+    [firstPost, ...comments]: Array<ValidityMedia[]>,
     settings: any
   ): Promise<string | true> {
+    if (settings?.post_type === 'event') {
+      if (!process.env.FACEBOOK_EVENTS_SOCKET_DIR) {
+        return 'Facebook Events is disabled on this server';
+      }
+      if (comments.length) {
+        return 'Facebook Events cannot include follow-up comments';
+      }
+      if (
+        firstPost?.length > 1 ||
+        firstPost?.some((media) => !/\.(?:jpe?g|png)(?:[?#]|$)/i.test(media.path))
+      ) {
+        return 'Attach at most one JPEG or PNG event cover';
+      }
+    }
     if (settings?.post_type === 'story') {
       if (!firstPost?.length) {
         return 'Story should have at least one media';
@@ -623,6 +643,27 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     integration: Integration
   ): Promise<PostResponse[]> {
     const [firstPost] = postDetails;
+    if (firstPost?.settings?.post_type === 'event') {
+      const valid = await this.checkValidity(
+        postDetails.map((post) => post.media || []),
+        firstPost.settings
+      );
+      if (valid !== true) throw new BadBody(this.identifier, '{}', '{}', valid);
+      return [
+        await publishPageEvent(integration, firstPost, async (path) => {
+          const chunks: Buffer[] = [];
+          let size = 0;
+          for await (const chunk of await this.mediaStream(path, this.identifier)) {
+            size += chunk.length;
+            if (size > 10 * 1024 * 1024) {
+              throw new BadBody(this.identifier, '{}', '{}', 'Event cover exceeds 10 MiB');
+            }
+            chunks.push(chunk);
+          }
+          return Buffer.concat(chunks);
+        }),
+      ];
+    }
     const isStory = firstPost?.settings?.post_type === 'story';
 
     if (isStory) {
@@ -1018,6 +1059,26 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     }
   }
 
+  // A thumbnail that can't be read never fails the post
+  private async videoThumbnail(path?: string): Promise<Blob | undefined> {
+    if (!path) {
+      return undefined;
+    }
+
+    try {
+      return new Blob([new Uint8Array(await this.readOrFetch(path))]);
+    } catch (err) {
+      console.warn(
+        'Could not read the Facebook video thumbnail, publishing without it',
+        {
+          path,
+          message: (err as any)?.message,
+        }
+      );
+      return undefined;
+    }
+  }
+
   private async postNonStory(
     id: string,
     accessToken: string,
@@ -1028,30 +1089,70 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     let finalId = '';
     let finalUrl = '';
     if (hasExtension(firstPost?.media?.[0]?.path, 'mp4')) {
-      const {
-        id: videoId,
-        permalink_url,
-        ...all
-      } = await (
-        await this.fetch(
-          `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${id}/videos?access_token=${accessToken}&fields=id,permalink_url`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
+      const thumbnail = await this.videoThumbnail(
+        firstPost?.media?.[0]?.thumbnail
+      );
+
+      const publishVideo = async (thumb?: Blob) => {
+        const fields = {
+          file_url: firstPost?.media?.[0]?.path!,
+          description: firstPost.message,
+          ...(firstPost?.settings?.title
+            ? { title: firstPost.settings.title }
+            : {}),
+        };
+
+        // Facebook only takes the thumbnail as a file
+        const form = new FormData();
+        if (thumb) {
+          for (const [key, value] of Object.entries(fields)) {
+            form.append(key, value || '');
+          }
+          form.append('published', 'true');
+          form.append('thumb', thumb, 'thumbnail');
+        }
+
+        return (
+          await this.fetch(
+            `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${id}/videos?access_token=${accessToken}&fields=id,permalink_url`,
+            {
+              method: 'POST',
+              ...(thumb
+                ? { body: form }
+                : {
+                    headers: {
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ ...fields, published: true }),
+                  }),
             },
-            body: JSON.stringify({
-              file_url: firstPost?.media?.[0]?.path!,
-              description: firstPost.message,
-              ...(firstPost?.settings?.title
-                ? { title: firstPost.settings.title }
-                : {}),
-              published: true,
-            }),
-          },
-          'upload mp4'
-        )
-      ).json();
+            'upload mp4'
+          )
+        ).json();
+      };
+
+      let videoResult: any;
+      try {
+        videoResult = await publishVideo(thumbnail);
+      } catch (err) {
+        // Nothing is published when Facebook refuses the image, so publishing
+        // again without it can't duplicate the post
+        if (
+          !thumbnail ||
+          !/Invalid image file/i.test((err as any)?.details?.[0]?.json || '')
+        ) {
+          throw err;
+        }
+        console.warn(
+          'Facebook rejected the video thumbnail, publishing without it',
+          {
+            facebook: (err as any)?.details?.[0]?.json,
+          }
+        );
+        videoResult = await publishVideo();
+      }
+
+      const { id: videoId } = videoResult;
 
       finalUrl = 'https://www.facebook.com/reel/' + videoId;
       finalId = videoId;

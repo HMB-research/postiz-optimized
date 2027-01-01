@@ -31,6 +31,7 @@ export interface IAuthenticator {
   ): Promise<AnalyticsData[]>;
   analyticsPreviousPeriod?: boolean; // analytics() honors `offset`, so the previous period is loaded for comparison
   analyticsDays?(): number[]; // Date ranges (in days) analytics() supports, empty hides the channel analytics
+  analyticsCache?(publishDate?: Date): number; // Seconds to keep loaded analytics, of a post when publishDate is given, otherwise of the channel (1 hour by default)
   postAnalytics?(
     integrationId: string,
     accessToken: string,
@@ -43,7 +44,8 @@ export interface IAuthenticator {
     releaseId: string,
     integration: Integration,
     settings: any,
-    releaseURL: string
+    releaseURL: string,
+    publishedAt?: Date
   ): Promise<
     | { postId: string; releaseURL: string }
     | { pending: true }
@@ -159,6 +161,7 @@ export type PostResponse = {
   releaseURL: string; // The URL of the post on the platform
   status: string; // Status of the operation or initial post status, 'pending' means the workflow must poll checkPostStatus
   pendingData?: any; // Opaque provider state used by checkPostStatus / finalizePost, never inspected by generic code
+  note?: string; // Something the user should know about a published post, saved on it
 };
 
 // Returned by checkPostStatus / finalizePost:
@@ -175,7 +178,7 @@ export type PostResponse = {
 export type PendingCheckResponse =
   | { status: 'pending'; pendingData: any }
   | { status: 'ready'; pendingData: any }
-  | { status: 'completed'; postId: string; releaseURL: string };
+  | { status: 'completed'; postId: string; releaseURL: string; note?: string };
 
 export type PostDetails<T = any> = {
   id: string;
@@ -230,6 +233,11 @@ export interface SocialProvider
   // badge apply. Takes the parsed additionalSettings or their JSON string.
   platformIdentifier?(additionalSettings: any): string | undefined;
   stripLinks?: (settings?: any) => boolean;
+  // posts without media publish settings.url as a link preview card, so the
+  // organization's automatic link preview fills it from the post text
+  autoLinkPreview?: boolean;
+  // the link a post without autoLinkPreview still publishes as a card
+  linkPreviewUrl?: (settings?: any) => string | undefined;
   refreshCron?: boolean;
   // The token is never refreshed before an analytics / missing call: it
   // cannot be refreshed and does not expire on its stored expiration date,
@@ -238,6 +246,8 @@ export interface SocialProvider
   refreshErrorMessage?(err: any): string | undefined;
   dto?: any;
   maxLength: (additionalSettings?: any, settings?: any) => number;
+  // Some formats represent a single dated object, not a repeatable feed item.
+  singleEvent?(settings: any): boolean;
   checkValidity(
     posts: Array<{ path: string; thumbnail?: string; alt?: string }[]>,
     settings: any,

@@ -2,7 +2,13 @@
 
 This deployment targets [Postiz v2.26.4](https://github.com/gitroomhq/postiz-app/tree/v2.26.4). The default configuration uses the published image. Source builds are optional. Use Docker Compose 2.24 or newer. Test publishing with your providers and media sizes before switching production traffic.
 
+## Facebook Events
+
+See [Facebook Events setup](facebook-events/README.md) to enable the optional local Playwright worker for in-person Page events.
+
 ## Postiz Lite
+
+When upgrading from the previous fork revision, apply the upstream Prisma schema changes before restarting Lite. The new organization data purge requires Temporal to enumerate and stop active workflows. The local schedulers retain account deletion but cannot run that additional purge. An administrator purge request returns HTTP 501 on those schedulers.
 
 [Lite Compose](lite.yaml) runs an always-on API and worker in one application container alongside PostgreSQL 17. It targets a **new, single-host installation** with modest traffic. The DBOS SDK handles durable execution. The adapter for Postiz workflows is new. Use the existing Temporal deployment for a production instance until you have validated your own providers, retries and recovery.
 

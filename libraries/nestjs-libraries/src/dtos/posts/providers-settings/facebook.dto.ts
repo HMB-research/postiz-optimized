@@ -3,10 +3,61 @@ import {
   IsIn,
   IsOptional,
   IsString,
-  ValidateIf,
+  IsTimeZone,
   IsUrl,
+  Matches,
+  MaxLength,
+  Validate,
+  ValidateIf,
+  ValidationArguments,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
 } from 'class-validator';
 import { JSONSchema } from 'class-validator-jsonschema';
+
+function isValidFacebookEventLocalDateTime(value: unknown): value is string {
+  if (
+    typeof value !== 'string' ||
+    !/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)
+  ) {
+    return false;
+  }
+  // Round-trip the wall clock in UTC without applying the server's timezone.
+  const instant = new Date(value + ':00Z');
+  return (
+    Number.isFinite(instant.getTime()) &&
+    instant.toISOString().slice(0, 16) === value
+  );
+}
+
+@ValidatorConstraint({ name: 'IsFacebookEventDateTime', async: false })
+export class IsFacebookEventDateTimeConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return isValidFacebookEventLocalDateTime(value);
+  }
+
+  defaultMessage(args: ValidationArguments): string {
+    return `${args.property} must be a valid local date and time (YYYY-MM-DDTHH:mm)`;
+  }
+}
+
+@ValidatorConstraint({ name: 'IsFacebookEventEndAfterStart', async: false })
+export class IsFacebookEventEndAfterStartConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown, args: ValidationArguments): boolean {
+    const start = (args.object as FacebookDto).event_start;
+    if (
+      !isValidFacebookEventLocalDateTime(value) ||
+      !isValidFacebookEventLocalDateTime(start)
+    ) {
+      return true;
+    }
+    return value > start;
+  }
+
+  defaultMessage(): string {
+    return 'Event end must be after event start';
+  }
+}
 
 // Maximum characters Facebook allows on a background ("text format") post.
 export const FACEBOOK_PRESET_MAX_CHARS = 130;
@@ -103,16 +154,88 @@ export const FACEBOOK_PRESETS: FacebookPreset[] = [
 export class FacebookDto {
   @JSONSchema({
     description:
-      'Link to attach as a preview card (image, title, domain), used only for text posts without media. A URL inside the content alone shows as plain text with no card',
+      'Link to attach as a preview card (image, title, domain), used only for text posts without media. A URL inside the content alone shows as plain text with no card, unless the organization turned on automatic link preview cards: then a post without url gets the first link of its content; send an empty string for no card',
   })
   @IsOptional()
-  @ValidateIf(p => p.url)
+  @ValidateIf((p) => p.url)
   @IsUrl()
   url?: string;
 
-  @IsIn(['post', 'story'])
+  @IsIn(['post', 'story', 'event'])
   @IsOptional()
-  post_type?: 'post' | 'story';
+  @JSONSchema({
+    description:
+      'post = regular Page post, story = Page story, event = native Facebook in-person event (message is description, optional single JPEG/PNG attachment as cover).',
+  })
+  post_type?: 'post' | 'story' | 'event';
+
+  @ValidateIf((o) => o.post_type === 'event')
+  @IsString({ message: 'Event name is required' })
+  @Matches(/\S/, { message: 'Event name is required' })
+  @MaxLength(100)
+  @JSONSchema({
+    description: 'Event name, required when post_type is event.',
+  })
+  event_name?: string;
+
+  @ValidateIf((o) => o.post_type === 'event')
+  @IsString({
+    message:
+      'Event start must be a valid local date and time (YYYY-MM-DDTHH:mm)',
+  })
+  @Validate(IsFacebookEventDateTimeConstraint)
+  @JSONSchema({
+    description:
+      'Event start local date and time in YYYY-MM-DDTHH:mm format, required when post_type is event.',
+  })
+  event_start?: string;
+
+  @ValidateIf((o) => o.post_type === 'event')
+  @IsString({
+    message: 'Event end must be a valid local date and time (YYYY-MM-DDTHH:mm)',
+  })
+  @Validate(IsFacebookEventDateTimeConstraint)
+  @Validate(IsFacebookEventEndAfterStartConstraint)
+  @JSONSchema({
+    description:
+      'Event end local date and time in YYYY-MM-DDTHH:mm format (must be after event_start), required when post_type is event.',
+  })
+  event_end?: string;
+
+  @ValidateIf((o) => o.post_type === 'event')
+  @IsString({ message: 'Event location is required' })
+  @Matches(/\S/, { message: 'Event location is required' })
+  @JSONSchema({
+    description: 'In-person event location, required when post_type is event.',
+  })
+  event_location?: string;
+
+  @ValidateIf(
+    (o) =>
+      o.post_type === 'event' &&
+      o.event_ticket_url !== undefined &&
+      o.event_ticket_url !== null &&
+      o.event_ticket_url !== '',
+  )
+  @IsString({ message: 'Event ticket URL must be a valid HTTPS URL' })
+  @IsUrl(
+    { protocols: ['https'], require_protocol: true, disallow_auth: true },
+    { message: 'Event ticket URL must be a valid HTTPS URL' },
+  )
+  @JSONSchema({
+    description:
+      'Optional HTTPS ticket URL for the event (empty string allowed), used only when post_type is event.',
+  })
+  event_ticket_url?: string;
+
+  @ValidateIf((o) => o.post_type === 'event')
+  @IsString({ message: 'Event timezone is required' })
+  @IsTimeZone({ message: 'Event timezone must be a valid IANA timezone' })
+  @JSONSchema({
+    description:
+      'IANA timezone name for event_start and event_end, required when post_type is event.',
+  })
+  event_timezone?: string;
 
   // Optional Facebook background preset for text-only posts. Kept permissive
   // (@IsString rather than @IsIn) so existing posts without the field still
@@ -131,8 +254,7 @@ export class FacebookDto {
   @IsOptional()
   @IsBoolean()
   @JSONSchema({
-    description:
-      'Labels the post or story as AI generated.',
+    description: 'Labels the post or story as AI generated.',
   })
   made_with_ai?: boolean;
 }
